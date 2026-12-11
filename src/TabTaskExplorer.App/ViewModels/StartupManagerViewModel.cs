@@ -2,24 +2,103 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
+using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using TabTaskExplorer.App.Services;
 using TabTaskExplorer.Kernel.Abstractions;
 using TabTaskExplorer.Kernel.Models;
+using TabTaskExplorer.Kernel.Services;
 
 namespace TabTaskExplorer.App.ViewModels;
 
-/// <summary>系统启动项列表中的一行：展示字段由内核模型换算而来。</summary>
-public class StartupRow
+/// <summary>
+/// 桌面既有四参数构造路径无法由 MainWindowViewModel 追加依赖时的进程级组合入口。
+/// CompositionRoot 构建服务时写入同一提供器，网页端则通过构造函数显式注入。
+/// </summary>
+internal static class StartupImpactProviderContext
 {
+    private static IStartupImpactProvider current = new NullStartupImpactProvider();
+
+    public static IStartupImpactProvider Current
+    {
+        get { return current; }
+    }
+
+    public static void SetCurrent(IStartupImpactProvider provider)
+    {
+        current = provider ?? throw new ArgumentNullException(nameof(provider));
+    }
+}
+
+/// <summary>系统启动项列表中的一行：展示字段由内核模型换算而来。</summary>
+public class StartupRow : INotifyPropertyChanged
+{
+    private string impactText = "正在读取最近启动影响……";
+    private string impactDetail = "启动项列表已显示，正在后台读取启动性能事件；不会阻塞列表或启停操作。";
+
     public StartupRow(StartupItem item)
     {
         this.Item = item;
     }
 
+    /// <summary>行内启动影响文字；无记录或读取失败时也显示真实原因，不显示虚构的 0。</summary>
+    public string ImpactText
+    {
+        get { return this.impactText; }
+        private set
+        {
+            if (string.Equals(this.impactText, value, StringComparison.Ordinal))
+            {
+                return;
+            }
+            this.impactText = value;
+            this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(this.ImpactText)));
+        }
+    }
+
+    /// <summary>启动影响详情：事件时间、各项耗时、匹配依据与候选；供选中项详情和网页提示使用。</summary>
+    public string ImpactDetail
+    {
+        get { return this.impactDetail; }
+        private set
+        {
+            if (string.Equals(this.impactDetail, value, StringComparison.Ordinal))
+            {
+                return;
+            }
+            this.impactDetail = value;
+            this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(this.ImpactDetail)));
+            this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(this.ImpactToolTip)));
+        }
+    }
+
+    /// <summary>名称列的提示同时保留原说明和启动影响，不覆盖 <see cref="StartupItem.Description"/>。</summary>
+    public string ImpactToolTip
+    {
+        get
+        {
+            string description = this.Item.Description ?? string.Empty;
+            return string.IsNullOrWhiteSpace(description)
+                ? this.ImpactDetail
+                : description + Environment.NewLine + Environment.NewLine + this.ImpactDetail;
+        }
+    }
+
     /// <summary>对应的系统启动项模型。</summary>
     public StartupItem Item { get; private set; }
+
+    /// <inheritdoc />
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>合并后台匹配结果；仅更新展示字段，不修改启动项及启停状态。</summary>
+    internal void ApplyImpact(string text, string detail)
+    {
+        this.ImpactText = text;
+        this.ImpactDetail = detail;
+    }
 
     /// <summary>启动项编号（网页端启停时回传）。</summary>
     public string Id
@@ -131,6 +210,20 @@ public class StartupRow
     }
 }
 
+/// <summary>后台生成的一行影响文本，回到 UI 线程后才应用到可见行。</summary>
+internal sealed class ImpactRowUpdate
+{
+    public ImpactRowUpdate(string text, string detail)
+    {
+        this.Text = text;
+        this.Detail = detail;
+    }
+
+    public string Text { get; }
+
+    public string Detail { get; }
+}
+
 /// <summary>自定义启动项列表中的一行：展示编辑字段与本次开机执行状态。</summary>
 public class CustomStartupRow
 {
@@ -223,15 +316,20 @@ public class CustomStartupRow
 public class StartupManagerViewModel : INotifyPropertyChanged, IColumnWidthViewModel, ITabView
 {
     private readonly IStartupItemProvider provider;
+    private readonly IStartupImpactProvider impactProvider;
     private readonly AppSettings settings;
     private readonly AppSettingsStore settingsStore;
     private readonly CustomStartupService customService;
     private readonly List<StartupItem> enumeratedItems = new List<StartupItem>();
+    private readonly object impactGate = new object();
+    private CancellationTokenSource? impactReadCancellation;
+    private int impactGeneration;
     private bool refreshInProgress;
     private bool closed;
     private string summaryText = "正在读取启动项……";
     private string statusText = "就绪";
     private string environmentText = string.Empty;
+    private string impactStatusText = "启动影响：等待系统启动项列表刷新后在后台读取。";
     private string columnWidths = string.Empty;
     private StartupRow? selectedSystemItem;
     private CustomStartupRow? selectedCustomItem;
@@ -248,8 +346,16 @@ public class StartupManagerViewModel : INotifyPropertyChanged, IColumnWidthViewM
 
     public StartupManagerViewModel(IStartupItemProvider provider, AppSettings settings,
         AppSettingsStore settingsStore, CustomStartupService customService)
+        : this(provider, StartupImpactProviderContext.Current, settings, settingsStore, customService)
+    {
+    }
+
+    /// <summary>显式注入启动影响提供器；网页工作区与可测试组合使用此构造函数。</summary>
+    public StartupManagerViewModel(IStartupItemProvider provider, IStartupImpactProvider impactProvider,
+        AppSettings settings, AppSettingsStore settingsStore, CustomStartupService customService)
     {
         this.provider = provider;
+        this.impactProvider = impactProvider ?? throw new ArgumentNullException(nameof(impactProvider));
         this.settings = settings;
         this.settingsStore = settingsStore;
         this.customService = customService;
@@ -293,6 +399,18 @@ public class StartupManagerViewModel : INotifyPropertyChanged, IColumnWidthViewM
         {
             this.selectedSystemItem = value;
             this.RaisePropertyChanged(nameof(this.SelectedSystemItem));
+            this.RaisePropertyChanged(nameof(this.SelectedImpactDetail));
+        }
+    }
+
+    /// <summary>当前选中系统启动项的完整启动影响；未选择时给出操作提示。</summary>
+    public string SelectedImpactDetail
+    {
+        get
+        {
+            return this.selectedSystemItem == null
+                ? "选择一条系统启动项后，在此查看最近启动事件时间、耗时、匹配依据和多个候选。"
+                : this.selectedSystemItem.ImpactDetail;
         }
     }
 
@@ -341,6 +459,21 @@ public class StartupManagerViewModel : INotifyPropertyChanged, IColumnWidthViewM
         {
             this.environmentText = value;
             this.RaisePropertyChanged(nameof(this.EnvironmentText));
+        }
+    }
+
+    /// <summary>页级启动影响读取状态；启动项为空时也能看到无权限、无事件或不支持的真实原因。</summary>
+    public string ImpactStatusText
+    {
+        get { return this.impactStatusText; }
+        private set
+        {
+            if (string.Equals(this.impactStatusText, value, StringComparison.Ordinal))
+            {
+                return;
+            }
+            this.impactStatusText = value;
+            this.RaisePropertyChanged(nameof(this.ImpactStatusText));
         }
     }
 
@@ -455,6 +588,7 @@ public class StartupManagerViewModel : INotifyPropertyChanged, IColumnWidthViewM
             return;
         }
         this.refreshInProgress = true;
+        this.CancelImpactWork();
         this.StatusText = "正在刷新启动项……";
         UiLogger.Log("启动项", "开始刷新系统启动项：平台=" + this.provider.PlatformText);
         Task.Run(new Action(this.EnumerateInBackground));
@@ -532,6 +666,439 @@ public class StartupManagerViewModel : INotifyPropertyChanged, IColumnWidthViewM
         }
         UiLogger.Log("启动项", "系统启动项刷新完成：平台=" + this.provider.PlatformText
             + " 总条数=" + this.SystemItems.Count + " 启用条数=" + enabledCount);
+        this.StartImpactMatch(items);
+    }
+
+    /// <summary>
+    /// 列表显示后在后台读取一次最近事件并逐项匹配。每次列表刷新使用新代号和取消令牌，
+    /// 旧读取或旧匹配结果不能覆盖新列表；同一标签同时最多只有一轮影响任务。
+    /// </summary>
+    private void StartImpactMatch(List<StartupItem> items)
+    {
+        if (this.closed)
+        {
+            return;
+        }
+
+        CancellationTokenSource cancellation = new CancellationTokenSource();
+        int generation;
+        lock (this.impactGate)
+        {
+            generation = ++this.impactGeneration;
+            // 旧源由旧任务的 finally 自行释放；这里只替换引用，避免释放仍在读取的令牌源。
+            this.impactReadCancellation = cancellation;
+        }
+
+        List<StartupRow> rows = new List<StartupRow>(this.SystemItems);
+        List<StartupItem> snapshot = new List<StartupItem>(items);
+        this.ImpactStatusText = "启动影响：正在后台读取最近事件；列表显示和启停操作不等待该读取。";
+        UiLogger.Log("启动影响", "提交后台读取与匹配：代号=" + generation + " 启动项=" + snapshot.Count
+            + " 提供器=" + this.impactProvider.PlatformText);
+        _ = this.ReadAndApplyImpactAsync(generation, rows, snapshot, cancellation, cancellation.Token);
+    }
+
+    private async Task ReadAndApplyImpactAsync(
+        int generation,
+        List<StartupRow> rows,
+        List<StartupItem> items,
+        CancellationTokenSource cancellationSource,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            // 提供器调用本身也放到线程池；即使其实现同步返回，后续逐项匹配也不会占用 UI 线程。
+            StartupImpactReadResult result = await Task.Run(
+                () => this.impactProvider.ReadRecentAsync(256, cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested || this.closed || !this.IsCurrentImpactGeneration(generation))
+            {
+                return;
+            }
+
+            List<ImpactRowUpdate> updates = BuildImpactUpdates(result, items);
+            string pageStatus = DescribeImpactReadResult(result);
+            await Dispatcher.UIThread.InvokeAsync(new Action(delegate
+            {
+                if (this.closed || cancellationToken.IsCancellationRequested ||
+                    !this.IsCurrentImpactGeneration(generation))
+                {
+                    return;
+                }
+
+                this.ImpactStatusText = pageStatus;
+                for (int index = 0; index < rows.Count && index < updates.Count; index++)
+                {
+                    // 行对象仍在当前集合中才回写，防止任何延迟回调误更新已移除的旧行。
+                    if (this.SystemItems.Contains(rows[index]))
+                    {
+                        rows[index].ApplyImpact(updates[index].Text, updates[index].Detail);
+                    }
+                }
+
+                this.NotifySelectedImpactChanged();
+            }), DispatcherPriority.Background);
+        }
+        catch (OperationCanceledException)
+        {
+            // 切换、刷新或关闭导致的主动取消不覆盖新状态，也不弹错误。
+        }
+        catch (Exception error)
+        {
+            UiLogger.LogError("启动影响", "后台读取或匹配启动影响失败：代号=" + generation, error);
+            if (cancellationToken.IsCancellationRequested || this.closed ||
+                !this.IsCurrentImpactGeneration(generation))
+            {
+                return;
+            }
+
+            string failureDetail = "读取启动影响失败：" + error.Message
+                + Environment.NewLine + "未生成任何耗时数据，也未修改启动项。";
+            List<ImpactRowUpdate> updates = BuildFailureUpdates("启动影响读取失败", failureDetail);
+            await this.ApplyImpactUpdatesAsync(generation, rows, updates, failureDetail, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (this.impactGate)
+            {
+                if (object.ReferenceEquals(this.impactReadCancellation, cancellationSource))
+                {
+                    this.impactReadCancellation = null;
+                }
+            }
+            cancellationSource.Dispose();
+        }
+    }
+
+    /// <summary>在后台根据读取状态和匹配器生成每行文本，不访问 ObservableCollection。</summary>
+    private static List<ImpactRowUpdate> BuildImpactUpdates(
+        StartupImpactReadResult result,
+        List<StartupItem> items)
+    {
+        List<ImpactRowUpdate> updates = new List<ImpactRowUpdate>(items.Count);
+        bool hasEvents = result.Status == StartupImpactReadStatus.Success && result.HasEvents;
+        foreach (StartupItem item in items)
+        {
+            if (!hasEvents)
+            {
+                StartupImpactReadStatus displayStatus = result.Status == StartupImpactReadStatus.Success
+                    ? StartupImpactReadStatus.NoEvents
+                    : result.Status;
+                string reason = string.IsNullOrWhiteSpace(result.Message)
+                    ? DescribeImpactStatus(displayStatus)
+                    : result.Message.Trim();
+                string shortText = DescribeImpactShortStatus(displayStatus);
+                updates.Add(new ImpactRowUpdate(shortText,
+                    reason + Environment.NewLine + "未生成启动耗时数据；不会把缺失值显示为 0。"));
+                continue;
+            }
+
+            StartupImpactMatch match = StartupImpactMatcher.Match(item, result.Events, items);
+            updates.Add(FormatImpactMatch(match, result));
+        }
+
+        return updates;
+    }
+
+    private static List<ImpactRowUpdate> BuildFailureUpdates(string shortText, string detail)
+    {
+        return new List<ImpactRowUpdate> { new ImpactRowUpdate(shortText, detail) };
+    }
+
+    private async Task ApplyImpactUpdatesAsync(
+        int generation,
+        List<StartupRow> rows,
+        List<ImpactRowUpdate> updates,
+        string pageStatus,
+        CancellationToken cancellationToken)
+    {
+        await Dispatcher.UIThread.InvokeAsync(new Action(delegate
+        {
+            if (this.closed || cancellationToken.IsCancellationRequested ||
+                !this.IsCurrentImpactGeneration(generation))
+            {
+                return;
+            }
+
+            this.ImpactStatusText = pageStatus;
+            foreach (StartupRow row in rows)
+            {
+                if (this.SystemItems.Contains(row))
+                {
+                    row.ApplyImpact(updates[0].Text, updates[0].Detail);
+                }
+            }
+            this.NotifySelectedImpactChanged();
+        }), DispatcherPriority.Background);
+    }
+
+    /// <summary>把匹配结果转换为简短行文本和完整中文详情；所有数值均可空，不以 0 代替缺失。</summary>
+    private static ImpactRowUpdate FormatImpactMatch(StartupImpactMatch match, StartupImpactReadResult result)
+    {
+        if (match.Kind == StartupImpactMatchKind.Ambiguous)
+        {
+            bool multipleEventCandidates = match.Candidates.Count > 1;
+            string shortText = multipleEventCandidates
+                ? "歧义：" + match.Candidates.Count + " 个事件候选，可能对应"
+                : "歧义：多个启动项无法唯一区分";
+            StringBuilder detail = new StringBuilder(multipleEventCandidates
+                ? "多个事件候选，不能唯一确定；可能对应以下事件："
+                : "多个启动项共享相同标识，不能把唯一事件确定到当前启动项；候选事件如下：")
+                .AppendLine().AppendLine(match.Reason);
+            int index = 1;
+            foreach (StartupImpactInfo candidate in match.Candidates)
+            {
+                detail.AppendLine().Append(index.ToString(CultureInfo.InvariantCulture))
+                    .Append(". ").Append(DescribeImpact(candidate));
+                index++;
+            }
+            AppendReadNote(detail, result);
+            return new ImpactRowUpdate(shortText, detail.ToString().TrimEnd());
+        }
+
+        if (match.Kind == StartupImpactMatchKind.Probable && match.Impact != null)
+        {
+            string possible = "可能对应 · " + DescribeDuration(match.Impact);
+            StringBuilder detail = new StringBuilder("可能对应（非确定关联）：")
+                .AppendLine(match.Reason)
+                .Append(DescribeImpact(match.Impact));
+            AppendReadNote(detail, result);
+            return new ImpactRowUpdate(possible, detail.ToString().TrimEnd());
+        }
+
+        if (match.Kind == StartupImpactMatchKind.Exact && match.Impact != null)
+        {
+            StartupImpactInfo impact = match.Impact;
+            string text = "匹配 · " + DescribeDuration(impact) + " · " + DescribeTimestampShort(impact);
+            StringBuilder detail = new StringBuilder();
+            detail.Append("确定匹配：").AppendLine(match.Reason)
+                .Append(DescribeImpact(impact));
+            AppendReadNote(detail, result);
+            return new ImpactRowUpdate(text, detail.ToString().TrimEnd());
+        }
+
+        string reason = string.IsNullOrWhiteSpace(match.Reason)
+            ? "最近事件中未找到可保守关联的记录。"
+            : match.Reason;
+        string noMatchText = "无对应记录";
+        string noMatchDetail = reason + Environment.NewLine
+            + "这不表示启动耗时为 0；仅表示最近事件不能可靠关联到此启动项。";
+        if (!string.IsNullOrWhiteSpace(result.Message))
+        {
+            noMatchDetail += Environment.NewLine + "读取说明：" + result.Message.Trim();
+        }
+        return new ImpactRowUpdate(noMatchText, noMatchDetail);
+    }
+
+    private static string DescribeImpact(StartupImpactInfo impact)
+    {
+        StringBuilder builder = new StringBuilder();
+        builder.Append("事件时间：").AppendLine(DescribeTimestamp(impact));
+        builder.Append("总启动耗时：").AppendLine(DescribeMilliseconds(impact.TotalMilliseconds));
+        if (impact.DegradationMilliseconds.HasValue)
+        {
+            builder.Append("相对正常启动的降级耗时：")
+                .AppendLine(DescribeMilliseconds(impact.DegradationMilliseconds));
+        }
+        if (impact.BootPostMilliseconds.HasValue)
+        {
+            builder.Append("启动后阶段耗时：")
+                .AppendLine(DescribeMilliseconds(impact.BootPostMilliseconds));
+        }
+        if (impact.DiskMilliseconds.HasValue)
+        {
+            builder.Append("磁盘耗时：").AppendLine(DescribeMilliseconds(impact.DiskMilliseconds));
+        }
+        if (impact.CpuMilliseconds.HasValue)
+        {
+            builder.Append("CPU 耗时：").AppendLine(DescribeMilliseconds(impact.CpuMilliseconds));
+        }
+        if (!string.IsNullOrWhiteSpace(impact.Name))
+        {
+            builder.Append("事件名称：").AppendLine(impact.Name.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(impact.FriendlyName))
+        {
+            builder.Append("友好名称：").AppendLine(impact.FriendlyName.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(impact.Publisher))
+        {
+            builder.Append("发布者：").AppendLine(impact.Publisher.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(impact.ProductName))
+        {
+            builder.Append("产品：").AppendLine(impact.ProductName.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(impact.ExecutablePath))
+        {
+            builder.Append("事件路径：").AppendLine(impact.ExecutablePath.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(impact.TaskPath))
+        {
+            builder.Append("任务路径：").AppendLine(impact.TaskPath.Trim());
+        }
+        if (impact.EventRecordId.HasValue)
+        {
+            builder.Append("事件：ID ").Append(impact.EventId.ToString(CultureInfo.InvariantCulture))
+                .Append("，记录号 ")
+                .Append(impact.EventRecordId.Value.ToString(CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            builder.Append("事件 ID：").Append(impact.EventId.ToString(CultureInfo.InvariantCulture));
+        }
+        return builder.ToString().TrimEnd();
+    }
+
+    private static string DescribeDuration(StartupImpactInfo impact)
+    {
+        if (impact.TotalMilliseconds.HasValue)
+        {
+            return DescribeMilliseconds(impact.TotalMilliseconds);
+        }
+        if (impact.DegradationMilliseconds.HasValue)
+        {
+            return "降级 " + DescribeMilliseconds(impact.DegradationMilliseconds.Value);
+        }
+        if (impact.BootPostMilliseconds.HasValue)
+        {
+            return "启动后 " + DescribeMilliseconds(impact.BootPostMilliseconds.Value);
+        }
+        return "事件未提供可识别耗时";
+    }
+
+    private static string DescribeMilliseconds(double? milliseconds)
+    {
+        if (!milliseconds.HasValue || double.IsNaN(milliseconds.Value) || double.IsInfinity(milliseconds.Value))
+        {
+            return "事件未提供";
+        }
+
+        double value = milliseconds.Value;
+        if (value >= 10000d)
+        {
+            return (value / 1000d).ToString("0.##", CultureInfo.CurrentCulture) + " 秒";
+        }
+        return value.ToString("0.##", CultureInfo.CurrentCulture) + " 毫秒";
+    }
+
+    private static string DescribeTimestampShort(StartupImpactInfo impact)
+    {
+        if (!impact.Timestamp.HasValue)
+        {
+            return "时间未提供";
+        }
+        return impact.Timestamp.Value.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.CurrentCulture);
+    }
+
+    private static string DescribeTimestamp(StartupImpactInfo impact)
+    {
+        if (!impact.Timestamp.HasValue)
+        {
+            return "事件未提供可解析时间";
+        }
+        return impact.Timestamp.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.CurrentCulture);
+    }
+
+    private static void AppendReadNote(StringBuilder builder, StartupImpactReadResult result)
+    {
+        if (!string.IsNullOrWhiteSpace(result.Message))
+        {
+            builder.AppendLine().Append("读取说明：").Append(result.Message.Trim());
+        }
+        if (result.RetrievedAt.HasValue)
+        {
+            builder.AppendLine().Append("读取时间：")
+                .Append(result.RetrievedAt.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.CurrentCulture));
+            if (result.IsCached)
+            {
+                builder.Append("（使用限频缓存）");
+            }
+        }
+    }
+
+    private static string DescribeImpactReadResult(StartupImpactReadResult result)
+    {
+        if (result.Status == StartupImpactReadStatus.Success && result.HasEvents)
+        {
+            string success = "启动影响：已读取最近 " + result.Events.Count
+                + " 条受支持事件，按完整路径、任务/服务标识或较弱名称证据保守匹配。";
+            return string.IsNullOrWhiteSpace(result.Message)
+                ? success
+                : success + Environment.NewLine + result.Message.Trim();
+        }
+
+        StartupImpactReadStatus status = result.Status == StartupImpactReadStatus.Success
+            ? StartupImpactReadStatus.NoEvents
+            : result.Status;
+        string reason = string.IsNullOrWhiteSpace(result.Message)
+            ? DescribeImpactStatus(status)
+            : result.Message.Trim();
+        return "启动影响：" + reason;
+    }
+
+    private static string DescribeImpactStatus(StartupImpactReadStatus status)
+    {
+        switch (status)
+        {
+            case StartupImpactReadStatus.NoEvents:
+                return "最近没有可读取的启动性能事件；无记录，而不是启动耗时为 0。";
+            case StartupImpactReadStatus.AccessDenied:
+                return "无权读取启动性能事件日志；不会请求提权，也没有启动耗时数据。";
+            case StartupImpactReadStatus.LogUnavailable:
+                return "启动性能事件日志通道不可用或查询失败；没有可匹配数据。";
+            case StartupImpactReadStatus.Unsupported:
+                return "当前平台不支持 Windows 启动性能事件；没有启动耗时记录。";
+            case StartupImpactReadStatus.InvalidData:
+                return "最近事件存在但无法解析；没有生成任何启动耗时数据。";
+            case StartupImpactReadStatus.Canceled:
+                return "本次启动影响读取已取消；没有生成耗时数据。";
+            default:
+                return "未取得可匹配的启动性能事件；缺失数据不等于 0。";
+        }
+    }
+
+    private static string DescribeImpactShortStatus(StartupImpactReadStatus status)
+    {
+        switch (status)
+        {
+            case StartupImpactReadStatus.AccessDenied:
+                return "无权限读取启动事件";
+            case StartupImpactReadStatus.Unsupported:
+                return "当前平台不支持启动事件";
+            case StartupImpactReadStatus.InvalidData:
+                return "启动事件无法解析";
+            case StartupImpactReadStatus.LogUnavailable:
+                return "启动事件日志不可用";
+            case StartupImpactReadStatus.Canceled:
+                return "启动事件读取已取消";
+            case StartupImpactReadStatus.NoEvents:
+                return "最近无启动事件记录";
+            default:
+                return "未取得启动事件数据";
+        }
+    }
+
+    private bool IsCurrentImpactGeneration(int generation)
+    {
+        lock (this.impactGate)
+        {
+            return generation == this.impactGeneration;
+        }
+    }
+
+    private void NotifySelectedImpactChanged()
+    {
+        this.RaisePropertyChanged(nameof(this.SelectedImpactDetail));
+    }
+
+    private void CancelImpactWork()
+    {
+        lock (this.impactGate)
+        {
+            this.impactGeneration++;
+            this.impactReadCancellation?.Cancel();
+        }
     }
 
     /// <summary>枚举失败时回到界面线程展示原因。</summary>
@@ -544,6 +1111,7 @@ public class StartupManagerViewModel : INotifyPropertyChanged, IColumnWidthViewM
         }
         this.SystemItems.Clear();
         this.UpdateSummary();
+        this.ImpactStatusText = "启动影响：系统启动项枚举失败，本轮未进行匹配；原因：" + message;
         this.StatusText = "读取系统启动项失败：" + message;
         UiLogger.Log("启动项", "读取系统启动项失败：平台=" + this.provider.PlatformText + " 原因=" + message);
     }
@@ -881,7 +1449,8 @@ public class StartupManagerViewModel : INotifyPropertyChanged, IColumnWidthViewM
     public void Close()
     {
         this.closed = true;
-        UiLogger.Log("启动项", "启动项管理标签已关闭：停止后续刷新");
+        this.CancelImpactWork();
+        UiLogger.Log("启动项", "启动项管理标签已关闭：停止后续枚举与启动影响读取");
     }
 
     /// <summary>把拖动得到的列宽应用到界面。</summary>

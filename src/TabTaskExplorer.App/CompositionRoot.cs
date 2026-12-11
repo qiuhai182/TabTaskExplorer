@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
 using TabTaskExplorer.App.Services;
+using TabTaskExplorer.App.ViewModels;
 using TabTaskExplorer.Kernel.Abstractions;
 using TabTaskExplorer.Kernel.Services;
 using TabTaskExplorer.Kernel.Storage;
@@ -17,6 +18,22 @@ namespace TabTaskExplorer.App;
 /// </summary>
 public static class CompositionRoot
 {
+    /// <summary>解析转储输出目录：开发时使用仓库 output，发布时使用程序目录 output。</summary>
+    private static string ResolveProcessDumpDirectory()
+    {
+        string? directory = new System.IO.DirectoryInfo(AppContext.BaseDirectory).FullName;
+        while (!string.IsNullOrEmpty(directory))
+        {
+            if (System.IO.Directory.Exists(System.IO.Path.Combine(directory, ".trae"))
+                || System.IO.File.Exists(System.IO.Path.Combine(directory, "TabTaskExplorer.sln")))
+            {
+                return System.IO.Path.Combine(directory, "output", "ProcessDumps");
+            }
+            directory = System.IO.Directory.GetParent(directory)?.FullName;
+        }
+        return System.IO.Path.Combine(AppContext.BaseDirectory, "output", "ProcessDumps");
+    }
+
     public static IServiceProvider BuildServices()
     {
         ServiceCollection services = new ServiceCollection();
@@ -108,6 +125,17 @@ public static class CompositionRoot
             services.AddSingleton<IClipboardImageWriter, NullClipboardImageWriter>();
         }
 
+        // 启动性能事件：Windows 读取 Diagnostics-Performance，其他平台返回明确的不支持原因；
+        // 全部启动页共享同一单例，以复用在途读取和 30 秒限频缓存
+        if (OperatingSystem.IsWindows())
+        {
+            services.AddSingleton<IStartupImpactProvider, WindowsStartupImpactProvider>();
+        }
+        else
+        {
+            services.AddSingleton<IStartupImpactProvider, NullStartupImpactProvider>();
+        }
+
         // 网页端服务：仅绑定本机回环地址，页面与程序界面实时同构
         services.AddSingleton<Services.WebServiceHost>();
 
@@ -127,6 +155,12 @@ public static class CompositionRoot
 
             // 进程详情与调节（优先级、CPU 亲和性）：Windows 平台实现
             services.AddSingleton<IProcessDetailService, WindowsProcessDetailService>();
+            // 进程实例安全核对、结束树、暂停恢复与效率模式
+            services.AddSingleton<IProcessControlService, WindowsProcessControlService>();
+            services.AddSingleton<IProcessDiagnosticService>(provider => new WindowsProcessDiagnosticService(
+                ResolveProcessDumpDirectory()));
+            services.AddSingleton<IProcessWindowService, WindowsProcessWindowService>();
+            services.AddSingleton<INetworkEndpointProvider, WindowsNetworkEndpointProvider>();
 
             // 启动项管理：注册表 Run / RunOnce、启动文件夹与 Win32 自动启动服务
             services.AddSingleton<IStartupItemProvider, WindowsStartupItemProvider>();
@@ -145,6 +179,10 @@ public static class CompositionRoot
                 services.AddSingleton<ISystemMetricsProvider, LinuxSystemMetricsProvider>();
                 // 进程详情与调节（优先级、CPU 亲和性）：Linux 平台实现
                 services.AddSingleton<IProcessDetailService, LinuxProcessDetailService>();
+                services.AddSingleton<IProcessControlService, LinuxProcessControlService>();
+                services.AddSingleton<IProcessDiagnosticService, NullProcessDiagnosticService>();
+                services.AddSingleton<IProcessWindowService, NullProcessWindowService>();
+                services.AddSingleton<INetworkEndpointProvider, LinuxNetworkEndpointProvider>();
                 // 启动项管理：XDG autostart 桌面文件与 systemd 服务
                 services.AddSingleton<IStartupItemProvider, LinuxStartupItemProvider>();
             }
@@ -154,12 +192,18 @@ public static class CompositionRoot
                 services.AddSingleton<ISystemMetricsProvider, MacSystemMetricsProvider>();
                 // 进程详情与调节（优先级、CPU 亲和性）：macOS 平台实现
                 services.AddSingleton<IProcessDetailService, MacOSProcessDetailService>();
+                services.AddSingleton<IProcessControlService, MacOSProcessControlService>();
+                services.AddSingleton<IProcessDiagnosticService, NullProcessDiagnosticService>();
+                services.AddSingleton<IProcessWindowService, NullProcessWindowService>();
+                services.AddSingleton<INetworkEndpointProvider, MacOSNetworkEndpointProvider>();
                 // 启动项管理：launchd 代理与守护进程 plist
                 services.AddSingleton<IStartupItemProvider, MacStartupItemProvider>();
             }
             else
             {
                 services.AddSingleton<IStartupItemProvider, NullStartupItemProvider>();
+                services.AddSingleton<IProcessWindowService, NullProcessWindowService>();
+                services.AddSingleton<INetworkEndpointProvider, NullNetworkEndpointProvider>();
             }
         }
 
@@ -168,6 +212,11 @@ public static class CompositionRoot
 
         // 进程采样服务：共享的进程读取记录与单飞调度，新开标签先复用记录不重新读取
         services.AddSingleton<Services.ProcessSampleService>();
+        // 进程列顺序与可见性：跨桌面和网页保存，列宽仍按既有约定仅本次运行有效
+        services.AddSingleton<TableColumnPreferenceStore>(provider => new TableColumnPreferenceStore(
+            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TabTaskExplorer")));
+        services.AddSingleton<ListAnnotationStore>(provider => new ListAnnotationStore(
+            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TabTaskExplorer", "annotations.json")));
 
         // 媒体播放引擎：每个媒体标签一个实例；libvlc 缺失时引擎自动降级为不可用
         services.AddTransient<Kernel.Media.IMediaPlaybackEngine, Services.Media.VlcPlaybackEngine>();
@@ -244,7 +293,9 @@ public static class CompositionRoot
             services.AddSingleton<Kernel.Ocr.ITextRecognitionService, TesseractTextRecognitionServicePlaceholder>();
         }
 
-        return services.BuildServiceProvider();
+        IServiceProvider serviceProvider = services.BuildServiceProvider();
+        StartupImpactProviderContext.SetCurrent(serviceProvider.GetRequiredService<IStartupImpactProvider>());
+        return serviceProvider;
     }
 }
 

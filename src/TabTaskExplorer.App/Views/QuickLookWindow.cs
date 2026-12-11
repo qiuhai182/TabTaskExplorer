@@ -159,9 +159,9 @@ public sealed class QuickLookWindow : Window
         FilePreviewKind kind = FilePreviewClassifier.Detect(path);
         if (this.image != null && kind == FilePreviewKind.Image)
         {
-            Image viewer = new Image();
+            ImageViewerControl viewer = new ImageViewerControl();
             viewer.Source = this.image;
-            viewer.Stretch = Stretch.Uniform;
+            viewer.ImagePath = path;
             viewer.Margin = new Thickness(10);
             root.Children.Add(viewer);
             Grid.SetRow(viewer, 0);

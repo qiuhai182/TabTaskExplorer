@@ -4,6 +4,9 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using TabTaskExplorer.App.Services;
+using TabTaskExplorer.App.ViewModels;
+using TabTaskExplorer.Kernel.Services;
 
 namespace TabTaskExplorer.App.Views;
 
@@ -17,6 +20,17 @@ public partial class ImageViewerControl : UserControl
     public static readonly StyledProperty<Bitmap?> SourceProperty =
         AvaloniaProperty.Register<ImageViewerControl, Bitmap?>(nameof(Source));
 
+    /// <summary>
+    /// 当前位图的源文件路径。未显式设置时，可从媒体视图模型的 CurrentPath 读取；
+    /// QuickLook 等独立宿主应显式设置。
+    /// </summary>
+    public static readonly StyledProperty<string?> ImagePathProperty =
+        AvaloniaProperty.Register<ImageViewerControl, string?>(nameof(ImagePath));
+
+    /// <summary>是否读取并应用 JPEG EXIF Orientation；默认开启。</summary>
+    public static readonly StyledProperty<bool> AutoOrientProperty =
+        AvaloniaProperty.Register<ImageViewerControl, bool>(nameof(AutoOrient), defaultValue: true);
+
     /// <summary>最小缩放比例。</summary>
     private const double MinScale = 0.1;
 
@@ -27,6 +41,7 @@ public partial class ImageViewerControl : UserControl
     private double offsetX;
     private double offsetY;
     private double rotation;
+    private ImageOrientationTransform autoOrientation;
     private bool fitMode = true;
     private bool dragging;
     private Point dragStartPoint;
@@ -53,8 +68,8 @@ public partial class ImageViewerControl : UserControl
         group.Children.Add(this.imageScale);
         group.Children.Add(this.imageRotate);
         group.Children.Add(this.imageTranslate);
-        this.Picture.RenderTransform = group;
-        this.Picture.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+        this.PictureContainer.RenderTransform = group;
+        this.PictureContainer.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
         this.Root.PointerWheelChanged += this.OnPointerWheelChanged;
         this.Root.PointerPressed += this.OnPointerPressed;
         this.Root.PointerMoved += this.OnPointerMoved;
@@ -68,6 +83,20 @@ public partial class ImageViewerControl : UserControl
     {
         get { return this.GetValue(SourceProperty); }
         set { this.SetValue(SourceProperty, value); }
+    }
+
+    /// <summary>当前位图的源文件路径；为空时尝试从 DataContext.CurrentPath 获取。</summary>
+    public string? ImagePath
+    {
+        get { return this.GetValue(ImagePathProperty); }
+        set { this.SetValue(ImagePathProperty, value); }
+    }
+
+    /// <summary>是否自动应用 JPEG EXIF 方向；关闭后始终按解码器原始像素显示。</summary>
+    public bool AutoOrient
+    {
+        get { return this.GetValue(AutoOrientProperty); }
+        set { this.SetValue(AutoOrientProperty, value); }
     }
 
     /// <summary>当前缩放百分比。</summary>
@@ -92,8 +121,9 @@ public partial class ImageViewerControl : UserControl
         }
         double viewWidth = this.Root.Bounds.Width;
         double viewHeight = this.Root.Bounds.Height;
-        double imageWidth = bitmap.PixelSize.Width;
-        double imageHeight = bitmap.PixelSize.Height;
+        Size bitmapSize = bitmap.Size;
+        double imageWidth = this.autoOrientation.SwapDimensions ? bitmapSize.Height : bitmapSize.Width;
+        double imageHeight = this.autoOrientation.SwapDimensions ? bitmapSize.Width : bitmapSize.Height;
         if (imageWidth <= 0 || imageHeight <= 0)
         {
             this.scale = 1.0;
@@ -152,8 +182,59 @@ public partial class ImageViewerControl : UserControl
         {
             this.Picture.Source = this.Source;
             this.LoadingText.IsVisible = this.Source == null;
+            this.ApplyAutoOrientation();
             this.Reset();
         }
+        else if (change.Property == ImagePathProperty || change.Property == AutoOrientProperty)
+        {
+            this.ApplyAutoOrientation();
+            this.Reset();
+        }
+        else if (change.Property == DataContextProperty)
+        {
+            // 同一 MediaPanel 可能因 SelectedTab 改变而复用。先按新 DataContext 检查旧 Source
+            // 是否仍属于当前 ImageSource；不属于时立即隐藏，等待两个绑定都到达一致状态。
+            this.ApplyAutoOrientation();
+            if (this.Source != null)
+            {
+                this.Reset();
+            }
+        }
+    }
+
+    /// <summary>读取当前图片方向并写入独立的布局变换层；读取失败始终降级为单位矩阵。</summary>
+    private void ApplyAutoOrientation()
+    {
+        Bitmap? bitmap = this.Source;
+        string? path = this.ImagePath;
+        bool sourceBelongsToCurrentContext = bitmap != null;
+        if (this.DataContext is MediaTabViewModel media)
+        {
+            // DataContext 切换时 ImagePath/CurrentPath 与 Source 绑定可能分两次更新。
+            // 旧位图与新 VM 的 ImageSource 不同时，不能用新路径的 EXIF 变换旧像素。
+            sourceBelongsToCurrentContext &= ReferenceEquals(bitmap, media.ImageSource);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                path = media.CurrentPath;
+            }
+        }
+
+        this.Picture.IsVisible = sourceBelongsToCurrentContext;
+        this.LoadingText.IsVisible = !sourceBelongsToCurrentContext;
+
+        // 当前 Avalonia 12.1.4 的 Skia ImmutableBitmap 使用 SKBitmap.Decode / SKCodec 解码，
+        // 不会自动应用 EncodedOrigin；若未来升级改为自动方向，需要同步移除此补偿以防双重旋转。
+        this.autoOrientation = !sourceBelongsToCurrentContext || !this.AutoOrient || string.IsNullOrWhiteSpace(path)
+            ? default
+            : ImageDisplayOrientation.ReadFile(path);
+        if (!sourceBelongsToCurrentContext || ImageDisplayOrientation.IsIdentity(this.autoOrientation))
+        {
+            this.OrientationHost.LayoutTransform = null;
+            return;
+        }
+
+        this.OrientationHost.LayoutTransform = new MatrixTransform(
+            ImageDisplayOrientation.CreateMatrix(this.autoOrientation, bitmap!.Size));
     }
 
     /// <summary>视图尺寸变化：适应模式下重新计算缩放，避免窗口拉伸后图片溢出。</summary>

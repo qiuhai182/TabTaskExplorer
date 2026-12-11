@@ -269,6 +269,7 @@ public class HotkeySetting : INotifyPropertyChanged
         defaults.Add(Create("SaveAll", "S", true, false, true, false, "Local"));
         defaults.Add(Create("CloseEditor", "F4", true, false, false, false, "Local"));
         defaults.Add(Create("QuickOpen", "P", true, false, false, false, "Local"));
+        defaults.Add(Create("CommandPalette", "K", true, false, false, false, "Local"));
         defaults.Add(Create("Find", "F", true, false, false, false, "Local"));
         return defaults;
     }
@@ -316,7 +317,8 @@ public class HotkeySetting : INotifyPropertyChanged
         return ShortcutActionCatalog.GetDisplayName(actionName);
     }
 
-    private static HotkeySetting Create(string actionName, string keyText, bool ctrl, bool alt, bool shift, bool win, string scope)
+    /// <summary>创建一条完整的快捷键配置，供默认清单与旧配置迁移使用。</summary>
+    public static HotkeySetting Create(string actionName, string keyText, bool ctrl, bool alt, bool shift, bool win, string scope)
     {
         HotkeySetting setting = new HotkeySetting();
         setting.ActionName = actionName;

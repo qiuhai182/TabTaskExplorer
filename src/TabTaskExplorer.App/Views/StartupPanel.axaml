@@ -22,12 +22,14 @@
       <TextBlock Text="{Binding SummaryText}" FontWeight="Medium" />
       <TextBlock Text="{Binding EnvironmentText}" TextWrapping="Wrap" FontSize="11"
                  Foreground="{DynamicResource TextMutedBrush}" />
+      <TextBlock Text="{Binding ImpactStatusText}" TextWrapping="Wrap" FontSize="11"
+                 Foreground="{DynamicResource TextMutedBrush}" />
       <TextBlock Text="说明：自定义启动项在本程序每次开机后首次启动时检查，本次开机已拉起过的条目不会重复拉起；如需开机即拉起，请在设置中开启「开机启动」。"
                  TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
     </StackPanel>
 
     <!-- 系统启动项：表头与列表列宽一致，列边界可拖动 -->
-    <Grid Grid.Row="2" RowDefinitions="Auto,Auto,*,Auto" Margin="0,8,0,0">
+    <Grid Grid.Row="2" RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="0,8,0,0">
       <TextBlock Text="系统启动项（程序与服务）" FontWeight="Medium" />
       <Grid Grid.Row="1" Margin="0,6,0,3"
             svc:ColumnResize.Enabled="True"
@@ -72,8 +74,13 @@
                 <ColumnDefinition Width="60" />
                 <ColumnDefinition Width="80" />
               </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
-                         ToolTip.Tip="{Binding Item.Description}" />
+              <StackPanel Grid.Column="0" Spacing="0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding ImpactToolTip}" />
+                <TextBlock Text="{Binding ImpactText}" TextTrimming="CharacterEllipsis"
+                           FontSize="10" Foreground="{DynamicResource TextMutedBrush}"
+                           ToolTip.Tip="{Binding ImpactDetail}" />
+              </StackPanel>
               <TextBlock Grid.Column="1" Text="{Binding KindText}" TextTrimming="CharacterEllipsis" />
               <TextBlock Grid.Column="2" Text="{Binding SourceText}" TextTrimming="CharacterEllipsis" />
               <TextBlock Grid.Column="3" Text="{Binding ScopeText}" TextTrimming="CharacterEllipsis" />
@@ -87,9 +94,16 @@
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
-      <TextBlock Grid.Row="3" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
+      <Border Grid.Row="3" Margin="0,5,0,0" Padding="6,4" MaxHeight="104"
+              BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="4">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <TextBlock Text="{Binding SelectedImpactDetail}" FontSize="11" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextMutedBrush}" />
+        </ScrollViewer>
+      </Border>
+      <TextBlock Grid.Row="4" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
                  Foreground="{DynamicResource TextMutedBrush}"
-                 Text="提示：注册表、启动文件夹与计划任务条目由本程序备份后禁用，可随时恢复；系统服务与系统级计划任务的启停需要以管理员身份运行本程序。" />
+                 Text="提示：启动影响来自最近的系统诊断事件，仅作保守关联；无记录或无权读取不代表耗时为 0。注册表、启动文件夹与计划任务条目由本程序备份后禁用，可随时恢复；系统服务与系统级计划任务的启停需要以管理员身份运行本程序。" />
     </Grid>
 
     <!-- 自定义启动项标题 -->

@@ -13,13 +13,14 @@ public class TabContractTests
     private static readonly string[] WebRenderedKinds = new string[]
     {
         TabKinds.File, TabKinds.Disk, TabKinds.Process, TabKinds.Search, TabKinds.Board, TabKinds.Connections,
-        TabKinds.Compare, TabKinds.Startup,
+        TabKinds.Compare, TabKinds.Startup, TabKinds.Performance, TabKinds.Services, TabKinds.Network,
+        TabKinds.History, TabKinds.Widgets,
     };
 
     [Fact]
     public void KnownKindsAreDistinctAndCoverWebRenderer()
     {
-        Assert.Equal(8, TabKinds.All.Count);
+        Assert.Equal(13, TabKinds.All.Count);
         HashSet<string> seen = new HashSet<string>();
         foreach (string kind in TabKinds.All)
         {
@@ -56,6 +57,11 @@ public class TabContractTests
         expectedTypes[TabKinds.Connections] = typeof(ConnectionManagerViewModel);
         expectedTypes[TabKinds.Compare] = typeof(CompareTabViewModel);
         expectedTypes[TabKinds.Startup] = typeof(StartupManagerViewModel);
+        expectedTypes[TabKinds.Performance] = typeof(WorkspacePageViewModel);
+        expectedTypes[TabKinds.Services] = typeof(WorkspacePageViewModel);
+        expectedTypes[TabKinds.Network] = typeof(NetworkEndpointPanelViewModel);
+        expectedTypes[TabKinds.History] = typeof(WorkspacePageViewModel);
+        expectedTypes[TabKinds.Widgets] = typeof(WorkspacePageViewModel);
         foreach (string kind in TabKinds.All)
         {
             Assert.True(expectedTypes.ContainsKey(kind));

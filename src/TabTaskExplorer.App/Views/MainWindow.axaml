@@ -96,6 +96,12 @@
           </Button>
           <Button Classes="nav" Width="28" Height="28" Padding="0"
                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  VerticalAlignment="Center" Click="OnCommandPaletteClick" ToolTip.Tip="快速命令 (Ctrl+K)">
+            <views:VectorIcon Kind="search" Width="15" Height="15" Thickness="1.6"
+                              IconBrush="{DynamicResource TextMutedBrush}" />
+          </Button>
+          <Button Classes="nav" Width="28" Height="28" Padding="0"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                   VerticalAlignment="Center" Click="OnCaptureClick" ToolTip.Tip="截图与录屏">
             <views:VectorIcon Kind="camera" Width="15" Height="15" Thickness="1.6"
                               IconBrush="{DynamicResource TextMutedBrush}" />
@@ -492,6 +498,51 @@
               </StackPanel>
             </Button>
 
+            <!-- 性能监控（Argus 能力吸收：设备、曲线、磁盘健康与传感器） -->
+            <Button Classes="nav" HorizontalAlignment="Stretch" Click="OnPerformanceClick">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <views:VectorIcon Kind="activity" Width="15" Height="15" Thickness="1.6"
+                                  IconBrush="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="性能监控" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" />
+              </StackPanel>
+            </Button>
+
+            <!-- 网络端点（TCP/UDP 与所属进程，区别于上方的远程连接管理） -->
+            <Button Classes="nav" HorizontalAlignment="Stretch" Click="OnNetworkConnectionsClick">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <views:VectorIcon Kind="globe" Width="15" Height="15" Thickness="1.6"
+                                  IconBrush="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="网络端点" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" />
+              </StackPanel>
+            </Button>
+
+            <!-- 服务管理 -->
+            <Button Classes="nav" HorizontalAlignment="Stretch" Click="OnServicesClick">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <views:VectorIcon Kind="sliders" Width="15" Height="15" Thickness="1.6"
+                                  IconBrush="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="服务管理" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" />
+              </StackPanel>
+            </Button>
+
+            <!-- 历史回溯 -->
+            <Button Classes="nav" HorizontalAlignment="Stretch" Click="OnHistoryClick">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <views:VectorIcon Kind="clock" Width="15" Height="15" Thickness="1.6"
+                                  IconBrush="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="资源历史" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" />
+              </StackPanel>
+            </Button>
+
+            <!-- 监控组件 -->
+            <Button Classes="nav" HorizontalAlignment="Stretch" Click="OnWidgetsClick">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <views:VectorIcon Kind="monitor" Width="15" Height="15" Thickness="1.6"
+                                  IconBrush="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="监控组件" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" />
+              </StackPanel>
+            </Button>
+
             <!-- 启动项管理（系统开机自启程序与服务 + 自定义启动项） -->
             <Button Classes="nav" HorizontalAlignment="Stretch" Click="OnStartupManagerClick">
               <StackPanel Orientation="Horizontal" Spacing="7">
@@ -563,6 +614,12 @@
           </DataTemplate>
           <DataTemplate DataType="vm:StartupManagerViewModel">
             <views:StartupPanel />
+          </DataTemplate>
+          <DataTemplate DataType="vm:WorkspacePageViewModel">
+            <views:WorkspacePagePanel />
+          </DataTemplate>
+          <DataTemplate DataType="vm:NetworkEndpointPanelViewModel">
+            <views:NetworkEndpointPanel />
           </DataTemplate>
         </ContentControl.DataTemplates>
       </ContentControl>

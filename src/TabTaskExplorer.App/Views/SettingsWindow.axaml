@@ -28,6 +28,22 @@
             <CheckBox Content="默认用本程序打开文件夹（Windows，仅当前用户，可随时关闭恢复）" IsChecked="{Binding DefaultFileManager, Mode=TwoWay}" />
             <TextBlock Text="启动设置" FontWeight="Medium" Margin="0,8,0,0" />
             <CheckBox Content="启动时打开上次关闭的标签" IsChecked="{Binding RestoreLastTabs, Mode=TwoWay}" />
+            <Border Background="{DynamicResource MenuSurfaceBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}"
+                    BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,8,0,0">
+              <StackPanel Spacing="8">
+                <TextBlock Text="启动屏幕" FontWeight="Medium" />
+                <TextBlock TextWrapping="Wrap" Opacity="0.7"
+                           Text="新开窗口默认落在哪块屏幕；选「跟随系统」则每次在主屏打开。" />
+                <ComboBox x:Name="StartupScreenBox" Width="360" HorizontalAlignment="Left"
+                          SelectionChanged="OnStartupScreenSelectionChanged">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding DisplayText}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </StackPanel>
+            </Border>
             <TextBlock TextWrapping="Wrap" Opacity="0.7"
                        Text="说明：网页端服务的端口、来源 IP、可访问目录与读写权限，统一在左侧「网页端」分页配置。" />
             <TextBlock Text="页面设置" FontWeight="Medium" Margin="0,8,0,0" />

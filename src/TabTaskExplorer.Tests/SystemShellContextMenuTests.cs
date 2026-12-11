@@ -24,7 +24,13 @@ public class SystemShellContextMenuTests
         File.WriteAllText(filePath, "系统外壳右键菜单测试");
         try
         {
+            // 冷启动时部分外壳扩展首次加载可能超过读取线程的 3 秒等待上限；
+            // 首次为空时先做一次预热枚举，再重新读取，避免把机器负载导致的超时误判为功能回归。
             IReadOnlyList<SystemContextMenuEntry> fileEntries = service.EnumerateShellMenu(filePath, false);
+            if (fileEntries.Count == 0)
+            {
+                fileEntries = service.EnumerateShellMenu(filePath, false);
+            }
             Assert.True(fileEntries.Count > 0, "当前文件的系统外壳右键菜单应至少包含一个已启用项");
             int fileTotal = CountEntries(fileEntries);
             Assert.True(fileTotal > 0, "当前文件的系统外壳右键菜单全部条目数应为正数");

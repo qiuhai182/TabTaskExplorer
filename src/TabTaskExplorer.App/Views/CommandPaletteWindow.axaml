@@ -1,0 +1,106 @@
+﻿<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TabTaskExplorer.App.Views.CommandPaletteWindow"
+        Title="快速运行与命令面板"
+        Width="760" Height="540" MinWidth="620" MinHeight="420"
+        CanResize="True" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        KeyDown="OnWindowKeyDown"
+        Closed="OnWindowClosed">
+
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="16" RowSpacing="10">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+      <TextBox x:Name="QueryBox" Grid.Column="0"
+               Text="{Binding QueryText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+               PlaceholderText="路径 / 程序 / 网址 / 算式 / kill 进程名 / &gt; 页面动作"
+               FontSize="16" Padding="10,8"
+               KeyDown="OnQueryKeyDown" />
+      <Button Grid.Column="1" Content="运行 / 复制" Margin="8,0,0,0"
+              MinWidth="96" Click="OnExecuteClick"
+              IsEnabled="{Binding CanSubmit}" />
+    </Grid>
+
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+      <TextBlock Grid.Column="0" Text="{Binding StatusText}" TextWrapping="Wrap"
+                 Foreground="{DynamicResource TextMutedBrush}" FontSize="12" />
+      <Button Grid.Column="1" x:Name="ClearHistoryButton" Content="清空历史"
+              Margin="12,0,0,0" Padding="8,2" FontSize="12"
+              Click="OnClearHistoryClick" />
+    </Grid>
+
+    <Border Grid.Row="2" BorderBrush="{DynamicResource SubtleBorderBrush}"
+            BorderThickness="1" CornerRadius="6" Padding="3">
+      <Grid>
+        <ListBox x:Name="CandidateList"
+                 ItemsSource="{Binding Items}"
+                 SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                 Background="Transparent" BorderThickness="0"
+                 SelectionMode="Single"
+                 DoubleTapped="OnCandidateDoubleTapped"
+                 KeyDown="OnCandidateListKeyDown">
+          <ListBox.ItemContainerTheme>
+            <ControlTheme TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+              <Setter Property="Padding" Value="8,5" />
+              <Setter Property="MinHeight" Value="48" />
+              <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            </ControlTheme>
+          </ListBox.ItemContainerTheme>
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnDefinitions="58,*,Auto" ColumnSpacing="8">
+                <Border Grid.Column="0" VerticalAlignment="Top"
+                        Background="{DynamicResource SubtleBorderBrush}"
+                        CornerRadius="4" Padding="5,2" HorizontalAlignment="Left">
+                  <TextBlock Text="{Binding KindText}" FontSize="11"
+                             Foreground="{DynamicResource TextPrimaryBrush}" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="2">
+                  <TextBlock Text="{Binding Title}" FontWeight="Medium"
+                             TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Detail}" FontSize="11"
+                             Foreground="{DynamicResource TextMutedBrush}"
+                             TextTrimming="CharacterEllipsis"
+                             ToolTip.Tip="{Binding Detail}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal"
+                            VerticalAlignment="Center" Spacing="4">
+                  <Button Content="复制" FontSize="11" Padding="6,2"
+                          IsVisible="{Binding IsExpression}"
+                          Click="OnCopyClick" />
+                  <Button Content="删除" FontSize="11" Padding="6,2"
+                          IsVisible="{Binding IsHistory}"
+                          Click="OnDeleteHistoryClick" />
+                  <TextBlock Text="{Binding ActionHint}" FontSize="11"
+                             Foreground="{DynamicResource TextMutedBrush}"
+                             VerticalAlignment="Center" Margin="4,0,0,0" />
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+
+        <StackPanel IsVisible="{Binding ShowEmptyState}"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    MaxWidth="520" Spacing="8">
+          <TextBlock Text="暂无匹配项" FontWeight="Medium" TextAlignment="Center" />
+          <TextBlock Text="{Binding EmptyText}" TextWrapping="Wrap"
+                     TextAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" />
+        </StackPanel>
+
+        <ProgressBar IsVisible="{Binding IsSearching}" IsIndeterminate="True"
+                     Height="2" VerticalAlignment="Top" Margin="4,0" />
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="3" Margin="0,2,0,0" Padding="8,5" CornerRadius="4"
+            BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1"
+            IsVisible="{Binding HasError}">
+      <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap"
+                 Foreground="#FFB4AB" FontSize="12" />
+    </Border>
+
+    <TextBlock Grid.Row="4" Margin="2,2,0,0" FontSize="11"
+               Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"
+               Text="Enter 执行 / 补全 / 复制；↑↓ 选择；Esc 关闭。kill 仅列出进程，二次确认并核对 PID 与启动时间后才会结束。" />
+  </Grid>
+</Window>

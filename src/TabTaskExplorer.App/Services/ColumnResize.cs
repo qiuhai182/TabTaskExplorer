@@ -155,6 +155,20 @@ public class ColumnResize
         BuildThumbs(grid);
     }
 
+    /// <summary>列顺序或可见性变化后清除旧拖动条并按新列位置重建。</summary>
+    /// <param name="header">表头网格。</param>
+    public static void RefreshThumbs(Grid header)
+    {
+        for (int index = header.Children.Count - 1; index >= 0; index--)
+        {
+            if (header.Children[index] is Thumb)
+            {
+                header.Children.RemoveAt(index);
+            }
+        }
+        BuildThumbs(header);
+    }
+
     /// <summary>为表头每一列的右边缘生成一个拖动条（已生成过时记录日志后直接返回）。</summary>
     /// <param name="header">表头网格。</param>
     private static void BuildThumbs(Grid header)

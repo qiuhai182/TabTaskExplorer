@@ -16,6 +16,7 @@ using TabTaskExplorer.Kernel.Capture;
 using TabTaskExplorer.Kernel.Media;
 using TabTaskExplorer.Kernel.Models;
 using TabTaskExplorer.Kernel.Services;
+using TabTaskExplorer.Kernel.Storage;
 
 namespace TabTaskExplorer.App.ViewModels;
 
@@ -43,6 +44,9 @@ public class QuickAccessItem
 /// </summary>
 public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
 {
+    /// <summary>供窗口层组合命令面板等独立功能使用的服务容器。</summary>
+    public IServiceProvider Services => this.services;
+
     private readonly IServiceProvider services;
     private readonly AppSettingsStore settingsStore = new AppSettingsStore();
 
@@ -174,6 +178,14 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
                 if (value is ProcessPanelViewModel newProcess)
                 {
                     newProcess.SetForeground(true);
+                }
+                if (previous is NetworkEndpointPanelViewModel previousNetwork)
+                {
+                    previousNetwork.SetForeground(false);
+                }
+                if (value is NetworkEndpointPanelViewModel newNetwork)
+                {
+                    newNetwork.SetForeground(true);
                 }
                 // 截图录屏标签切入台前时刷新产物历史与当前录制状态
                 if (value is CaptureTabViewModel newCaptureTab)
@@ -679,10 +691,101 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         ProcessPanelViewModel newProcessPanel = new ProcessPanelViewModel(
             this.services.GetRequiredService<ProcessSampleService>(),
             this.services.GetRequiredService<IProcessProvider>(),
-            this.services.GetRequiredService<IProcessDetailService>());
+            this.services.GetRequiredService<IProcessDetailService>(),
+            this.services.GetRequiredService<IProcessControlService>(),
+            this.services.GetRequiredService<IProcessDiagnosticService>(),
+            this.services.GetRequiredService<IProcessWindowService>(),
+            this.services.GetRequiredService<ISystemClipboardService>(),
+            this.services.GetRequiredService<TableColumnPreferenceStore>(),
+            this.services.GetRequiredService<ListAnnotationStore>());
         this.Tabs.Add(newProcessPanel);
         this.SelectedTab = newProcessPanel;
         UiLogger.Log("程序行为", "新建进程监控标签：标签总数=" + this.Tabs.Count);
+    }
+
+    /// <summary>打开性能监控页；当前为统一骨架，Task 9 替换为真实设备与曲线。</summary>
+    public void OpenPerformanceTab()
+    {
+        this.OpenOrCreateWorkspacePage(TabKinds.Performance, "性能", "处理器、内存、磁盘、网络、显卡与电池的实时读数和曲线。",
+            "将提供：每核心处理器占用与频率、内存提交与缓存、磁盘活动与健康、网络适配器速率、GPU/显存/温度、电池与传感器来源。");
+    }
+
+    /// <summary>打开服务管理页；Task 15 接入真实 Windows 服务。</summary>
+    public void OpenServicesTab()
+    {
+        this.OpenOrCreateWorkspacePage(TabKinds.Services, "服务", "查看并管理系统服务及其启动类型。",
+            "将提供：服务状态与 PID、启动/停止/重启、修改启动类型、删除服务、状态筛选、备注置顶与 CSV 导出。");
+    }
+
+    /// <summary>打开网络端点页（已存在时直接选中）。</summary>
+    public void OpenNetworkTab()
+    {
+        foreach (object tab in this.Tabs)
+        {
+            NetworkEndpointPanelViewModel? existing = tab as NetworkEndpointPanelViewModel;
+            if (existing != null)
+            {
+                this.SelectedTab = existing;
+                return;
+            }
+        }
+        NetworkEndpointPanelViewModel page = new NetworkEndpointPanelViewModel(
+            this.services.GetRequiredService<INetworkEndpointProvider>(),
+            this.services.GetRequiredService<IProcessProvider>());
+        page.LocateProcessRequested += this.OnNetworkLocateProcessRequested;
+        this.Tabs.Add(page);
+        this.SelectedTab = page;
+        UiLogger.Log("程序行为", "新建网络端点标签：标签总数=" + this.Tabs.Count);
+    }
+
+    /// <summary>网络端点双击转到进程：打开进程页并选中对应编号。</summary>
+    /// <param name="sender">端点页。</param>
+    /// <param name="processId">进程编号。</param>
+    private void OnNetworkLocateProcessRequested(object? sender, int processId)
+    {
+        this.OpenProcessMonitorTab();
+        if (this.SelectedTab is ProcessPanelViewModel processTab)
+        {
+            processTab.SelectProcessById(processId);
+        }
+    }
+
+    /// <summary>打开历史回溯页；Task 12 接入持久化历史。</summary>
+    public void OpenHistoryTab()
+    {
+        this.OpenOrCreateWorkspacePage(TabKinds.History, "历史", "回看系统资源与当时占用最高的进程。",
+            "将提供：每五秒记录、多轨道曲线、时间范围与缩放、时刻/区间进程表、进程观察、事件与三十天概览。");
+    }
+
+    /// <summary>打开监控组件页；Task 22 接入托盘、桌面与任务栏监控。</summary>
+    public void OpenWidgetsTab()
+    {
+        this.OpenOrCreateWorkspacePage(TabKinds.Widgets, "监控组件", "配置托盘读数、悬停卡片、桌面监控与任务栏监控。",
+            "将提供：显示项、样式、阈值、位置、多显示器与 DPI 适配、后台刷新间隔及全局显示/隐藏快捷键。");
+    }
+
+    /// <summary>按类型复用或创建一个任务管理器骨架页。</summary>
+    /// <param name="kind">标签类型。</param>
+    /// <param name="title">标题。</param>
+    /// <param name="description">用途说明。</param>
+    /// <param name="plannedFeatures">计划能力。</param>
+    private void OpenOrCreateWorkspacePage(string kind, string title, string description, string plannedFeatures)
+    {
+        foreach (object tab in this.Tabs)
+        {
+            WorkspacePageViewModel? existing = tab as WorkspacePageViewModel;
+            if (existing != null && existing.Kind == kind)
+            {
+                this.SelectedTab = existing;
+                UiLogger.Log("程序行为", "切换到" + title + "标签：标签总数=" + this.Tabs.Count);
+                return;
+            }
+        }
+        WorkspacePageViewModel page = new WorkspacePageViewModel(kind, title, description, plannedFeatures);
+        this.Tabs.Add(page);
+        this.SelectedTab = page;
+        UiLogger.Log("程序行为", "新建" + title + "标签：类型=" + kind + " 标签总数=" + this.Tabs.Count
+            + " 当前状态=骨架已接入，等待后续采集与操作任务");
     }
 
     /// <summary>打开磁盘视图标签页（已存在时直接选中）。</summary>
@@ -902,6 +1005,31 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         if (kind == TabKinds.Capture)
         {
             this.OpenCaptureTab();
+            return;
+        }
+        if (kind == TabKinds.Performance)
+        {
+            this.OpenPerformanceTab();
+            return;
+        }
+        if (kind == TabKinds.Services)
+        {
+            this.OpenServicesTab();
+            return;
+        }
+        if (kind == TabKinds.Network)
+        {
+            this.OpenNetworkTab();
+            return;
+        }
+        if (kind == TabKinds.History)
+        {
+            this.OpenHistoryTab();
+            return;
+        }
+        if (kind == TabKinds.Widgets)
+        {
+            this.OpenWidgetsTab();
             return;
         }
         UiLogger.Log("程序行为", "打开视图被忽略：无法识别的标签类型=" + kind + " 结果=未打开任何标签");
@@ -4282,6 +4410,36 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
             this.OpenView(viewKind);
             return string.Empty;
         }
+        NetworkEndpointPanelViewModel? networkTab = this.SelectedTab as NetworkEndpointPanelViewModel;
+        if (action == "networkrefresh" || action == "networkport" || action == "networkstate"
+            || action == "networkprotocol" || action == "networkhideunowned" || action == "networkgroup"
+            || action == "networklocate" || action == "networkdisconnect")
+        {
+            if (networkTab == null) { return "当前标签不是网络端点"; }
+            if (action == "networkrefresh") { networkTab.StartRefresh(); }
+            else if (action == "networkport") { networkTab.PortQuery = argument; }
+            else if (action == "networkstate")
+            {
+                if (!int.TryParse(argument, out int state) || !Enum.IsDefined(typeof(NetworkEndpointStateFilter), state))
+                {
+                    return "状态筛选参数无效";
+                }
+                networkTab.StateFilter = (NetworkEndpointStateFilter)state;
+            }
+            else if (action == "networkprotocol")
+            {
+                if (!int.TryParse(argument, out int protocol) || !Enum.IsDefined(typeof(NetworkEndpointProtocolFilter), protocol))
+                {
+                    return "协议筛选参数无效";
+                }
+                networkTab.ProtocolFilter = (NetworkEndpointProtocolFilter)protocol;
+            }
+            else if (action == "networkhideunowned") { networkTab.HideUnowned = !networkTab.HideUnowned; }
+            else if (action == "networkgroup") { networkTab.GroupByApplication = !networkTab.GroupByApplication; }
+            else if (action == "networklocate") { networkTab.LocateProcess(argument); }
+            else if (action == "networkdisconnect") { networkTab.Disconnect(argument); }
+            return string.Empty;
+        }
         ProcessPanelViewModel? processTab = this.SelectedTab as ProcessPanelViewModel;
         if (action == "processrefresh")
         {
@@ -4292,12 +4450,110 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         if (action == "processselect")
         {
             if (processTab == null) { return "当前标签不是进程监控"; }
-            int selectedProcessId;
-            if (int.TryParse(argument, out selectedProcessId))
+            if (argument.StartsWith("row:", StringComparison.Ordinal))
             {
-                processTab.SelectProcessById(selectedProcessId);
+                string[] selectionParts = argument.Substring(4).Split(',');
+                int rowIndex;
+                if (selectionParts.Length == 3 && int.TryParse(selectionParts[0], out rowIndex))
+                {
+                    processTab.SelectRowAt(rowIndex, selectionParts[1] == "1", selectionParts[2] == "1");
+                }
+                else
+                {
+                    return "进程行选择参数格式不正确，应为 row:行下标,是否加选,是否区间选择";
+                }
+            }
+            else
+            {
+                int selectedProcessId;
+                if (int.TryParse(argument, out selectedProcessId))
+                {
+                    processTab.SelectProcessById(selectedProcessId);
+                }
             }
             return string.Empty;
+        }
+        if (action == "processexpand")
+        {
+            if (processTab == null) { return "当前标签不是进程监控"; }
+            int rowIndex;
+            if (!int.TryParse(argument, out rowIndex)) { return "展开参数应为可见行下标"; }
+            processTab.ToggleRowExpansion(rowIndex);
+            return string.Empty;
+        }
+        if (action == "processmove")
+        {
+            if (processTab == null) { return "当前标签不是进程监控"; }
+            string[] moveParts = argument.Split(',');
+            int currentProcessId;
+            int direction;
+            if (moveParts.Length != 3 || !int.TryParse(moveParts[0], out currentProcessId)
+                || !int.TryParse(moveParts[1], out direction))
+            {
+                return "键盘移动参数格式不正确，应为当前进程编号,方向,是否区间选择";
+            }
+            processTab.MoveSelection(currentProcessId, direction, moveParts[2] == "1");
+            return string.Empty;
+        }
+        if (action == "processcopy")
+        {
+            if (processTab == null) { return "当前标签不是进程监控"; }
+            string[] copyParts = argument.Split(',');
+            string copyField = copyParts.Length > 0 ? copyParts[0] : "Details";
+            string currentColumn = copyParts.Length > 1 ? copyParts[1] : "Name";
+            return processTab.BuildCopyText(copyField, currentColumn);
+        }
+        if (action == "processwindow")
+        {
+            if (processTab == null) { return "当前标签不是进程监控"; }
+            processTab.ControlSelectedWindow(argument);
+            return string.Empty;
+        }
+        if (action == "processopenlocation" || action == "processmodules"
+            || action == "processdump" || action == "processdebug")
+        {
+            if (processTab == null) { return "当前标签不是进程监控"; }
+            int diagnosticProcessId = 0;
+            if (!string.IsNullOrEmpty(argument) && !int.TryParse(argument, out diagnosticProcessId))
+            {
+                return "进程编号格式不正确：" + argument;
+            }
+            if (action == "processopenlocation") { processTab.OpenFileLocation(diagnosticProcessId); }
+            else if (action == "processmodules") { processTab.LoadSelectedModules(); }
+            else if (action == "processdump") { processTab.CreateDump(diagnosticProcessId); }
+            else { processTab.AttachDebugger(diagnosticProcessId); }
+            return string.Empty;
+        }
+        if (action == "processleakignore" || action == "processleakrestore")
+        {
+            if (processTab == null) { return "当前标签不是进程监控"; }
+            if (action == "processleakignore") { processTab.IgnoreSelectedLeak(); }
+            else { processTab.RestoreLeakIgnores(); }
+            return string.Empty;
+        }
+        if (action == "processcolumn")
+        {
+            if (processTab == null) { return "当前标签不是进程监控"; }
+            string[] columnParts = argument.Split(',');
+            string operation = columnParts.Length > 0 ? columnParts[0] : string.Empty;
+            string column = columnParts.Length > 1 ? columnParts[1] : string.Empty;
+            if (operation == "reset")
+            {
+                processTab.ResetColumns();
+                return string.Empty;
+            }
+            if (operation == "up" || operation == "down")
+            {
+                processTab.MoveColumn(column, operation == "up" ? -1 : 1);
+                return string.Empty;
+            }
+            if (operation == "toggle")
+            {
+                if (column == "Name") { return "进程名称列必须保留"; }
+                processTab.ToggleColumn(column);
+                return string.Empty;
+            }
+            return "进程列操作格式不正确，应为 up/down/toggle,列标识 或 reset";
         }
         if (action == "processkill")
         {
@@ -4305,9 +4561,48 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
             int killProcessId;
             if (!int.TryParse(argument, out killProcessId))
             {
-                return "缺少要结束的进程编号";
+                processTab.TerminateChecked();
+                return string.Empty;
             }
             processTab.TerminateByProcessId(killProcessId);
+            return string.Empty;
+        }
+        if (processTab == null && (action == "processcheck" || action == "processcheckall"
+            || action == "processsearch" || action == "processview" || action == "processhidesystem"))
+        {
+            return "当前标签不是进程监控";
+        }
+        if (action == "processcheck")
+        {
+            string[] parts = argument.Split(',');
+            if (parts.Length != 2 || !int.TryParse(parts[0], out int checkProcessId))
+            {
+                return "勾选参数格式不正确，应为进程编号,0或1";
+            }
+            processTab.SetProcessChecked(checkProcessId, parts[1] == "1");
+            return string.Empty;
+        }
+        if (action == "processcheckall")
+        {
+            processTab.CheckAllVisible(argument == "1");
+            return string.Empty;
+        }
+        if (action == "processsearch")
+        {
+            processTab.SearchText = argument;
+            return string.Empty;
+        }
+        if (action == "processview")
+        {
+            if (argument == "list") { processTab.ViewMode = ProcessViewMode.List; }
+            else if (argument == "tree") { processTab.ViewMode = ProcessViewMode.Tree; }
+            else if (argument == "applications") { processTab.ViewMode = ProcessViewMode.Applications; }
+            else { return "未知进程视图：" + argument; }
+            return string.Empty;
+        }
+        if (action == "processhidesystem")
+        {
+            processTab.HideSystemProcesses = !processTab.HideSystemProcesses;
             return string.Empty;
         }
         if (action == "processpriority")
@@ -4500,20 +4795,33 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
     /// <param name="source">唤起来源（程序启动参数 / 单实例命令管道等），仅用于日志追溯。</param>
     public void OpenPathFromSystem(string path, string source)
     {
-        UiLogger.Log("程序行为", "系统唤起打开路径：来源=" + source + " 原始路径=" + path);
+        // 旧调用保持“文件自动转父目录并选中、普通目录直接打开”的语义。
+        this.OpenPathFromSystem(path, source, null, false);
+    }
+
+    /// <summary>
+    /// 系统唤起打开路径的完整形式：调用方可预先校验并拆解 /select 目标。
+    /// <paramref name="explicitSelectPath"/> 非空时优先选中该目标；
+    /// <paramref name="revealTarget"/> 为 true 表示即使传入目录，也要定位其父目录中的目录自身。
+    /// </summary>
+    public bool OpenPathFromSystem(string path, string source, string? explicitSelectPath, bool revealTarget)
+    {
+        UiLogger.Log("程序行为", "系统唤起打开路径：来源=" + source + " 原始路径=" + path
+            + " 显式选中目标=" + (string.IsNullOrWhiteSpace(explicitSelectPath) ? "无" : explicitSelectPath)
+            + " 定位模式=" + revealTarget);
         string target = NormalizePath(path);
-        string? selectFile = null;
+        string? selectFile = string.IsNullOrWhiteSpace(explicitSelectPath) ? null : NormalizePath(explicitSelectPath);
         if (string.IsNullOrEmpty(target))
         {
             UiLogger.Log("程序行为", "系统唤起路径规范化后为空，本次唤起不打开任何标签：来源=" + source + " 原始路径=" + path);
-            return;
+            return false;
         }
         if (!Directory.Exists(target))
         {
             if (File.Exists(target))
             {
-                // 唤起对象是文件时打开其所在目录，并在加载完成后选中该文件（微信“在文件夹中显示”的期望效果）
-                selectFile = target;
+                // 兼容旧调用：唤起对象是文件时打开其所在目录并选中该文件。
+                selectFile ??= target;
                 string directory = NormalizePath(Path.GetDirectoryName(target) ?? target);
                 UiLogger.Log("程序行为", "系统唤起对象是文件，程序选择改为打开其所在目录并选中该文件：来源=" + source
                     + " 文件路径=" + target + " 所在目录=" + directory);
@@ -4522,7 +4830,21 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
             else
             {
                 UiLogger.Log("程序行为", "系统唤起路径不存在，本次唤起不打开任何标签：来源=" + source + " 路径=" + target);
-                return;
+                return false;
+            }
+        }
+
+        if (revealTarget && selectFile == null && Directory.Exists(target))
+        {
+            // 正常情况下 App 已把文件夹目标拆成“父目录 + 待选中目录”。这里是直接调用 API 的兜底：
+            // 只有目标自身不是目录根时才转父目录，驱动器根仍然直接打开。
+            string? parent = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(parent) && !string.Equals(NormalizePath(parent), target, StringComparison.Ordinal))
+            {
+                selectFile = target;
+                UiLogger.Log("程序行为", "定位目录请求在视图模型内转为父目录并选中：来源=" + source
+                    + " 目标文件夹=" + target + " 父目录=" + parent);
+                target = NormalizePath(parent);
             }
         }
         UiLogger.Log("程序行为", "系统唤起路径校验通过：来源=" + source
@@ -4571,8 +4893,9 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
                     + " 命中标签序号=" + matchedTabIndex
                     + " 该窗口标签总数=" + viewModel.Tabs.Count
                     + " 本次扫描窗口数=" + scannedWindowCount
-                    + " 本次扫描标签数=" + scannedTabCount);
-                return;
+                    + " 本次扫描标签数=" + scannedTabCount
+                    + " 结果=成功");
+                return true;
             }
         }
 
@@ -4609,6 +4932,10 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         {
             newFileTab.SelectEntry(selectFile);
         }
+
+        UiLogger.Log("程序行为", "系统唤起最终行为完成：来源=" + source + " 打开目录=" + target
+            + " 待选中=" + (selectFile ?? "无") + " 新标签是否已创建=" + (mainViewModel.Tabs.Count > previousTabCount));
+        return true;
     }
 
     /// <summary>按保存的设置应用主题（程序启动时调用）。</summary>

@@ -45,6 +45,21 @@ public static class TabKinds
     /// <summary>启动项管理标签：管理系统开机自启程序与服务，并维护自定义启动项。</summary>
     public const string Startup = "startup";
 
+    /// <summary>性能与硬件监控标签。</summary>
+    public const string Performance = "performance";
+
+    /// <summary>Windows 服务管理标签。</summary>
+    public const string Services = "services";
+
+    /// <summary>TCP/UDP 网络端点标签（区别于 SSH/FTP 远程连接配置）。</summary>
+    public const string Network = "network";
+
+    /// <summary>资源历史回溯标签。</summary>
+    public const string History = "history";
+
+    /// <summary>托盘、桌面与任务栏监控组件设置标签。</summary>
+    public const string Widgets = "widgets";
+
     /// <summary>目录 / 文件比对标签。</summary>
     public const string Compare = "compare";
 
@@ -61,6 +76,7 @@ public static class TabKinds
     public static IReadOnlyList<string> All { get; } = new string[]
     {
         File, Disk, Process, Search, Board, Connections, Compare, Startup,
+        Performance, Services, Network, History, Widgets,
     };
 
     /// <summary>判断类型标识是否是受支持的标签类型。</summary>
@@ -192,9 +208,18 @@ public static class TabSnapshotFiller
         tabState.SummaryText = processTab.SummaryText;
         tabState.TotalRows = processTab.Rows.Count;
         tabState.DetailText = processTab.DetailText;
+        tabState.LeakText = processTab.LeakText;
+        tabState.IgnoredLeakCount = processTab.IgnoredLeakCount;
         tabState.AffinityInput = processTab.AffinityInput;
         tabState.PriorityIndex = processTab.SelectedPriorityIndex;
         tabState.DetailSupported = processTab.IsDetailSupported;
+        tabState.ProcessSearchText = processTab.SearchText;
+        tabState.ProcessHideSystem = processTab.HideSystemProcesses;
+        tabState.ProcessViewMode = processTab.ViewMode.ToString();
+        tabState.ProcessColumnOrder = processTab.ColumnOrderText;
+        tabState.ProcessHiddenColumns = processTab.HiddenColumnsText;
+        tabState.ProcessColumnLayoutVersion = processTab.ColumnLayoutVersion;
+        tabState.ProcessCheckedCount = processTab.SelectedCount;
         tabState.TrendVersion = processTab.TrendUpdatedAt.Ticks;
         tabState.SortField = processTab.SortField;
         tabState.SortAscending = processTab.SortAscending;
@@ -209,6 +234,12 @@ public static class TabSnapshotFiller
             debugRow.ProcessId = row.ProcessId;
             debugRow.IndentText = row.IndentText;
             debugRow.Name = row.Name;
+            debugRow.IsGroup = row.IsGroup;
+            debugRow.GroupKey = row.GroupKey;
+            debugRow.CanExpand = row.CanExpand;
+            debugRow.IsExpanded = row.IsExpanded;
+            debugRow.DisplayNameText = row.DisplayName;
+            debugRow.GroupSummaryText = row.GroupSummaryText;
             debugRow.CpuText = row.CpuText;
             debugRow.MemoryText = row.MemoryText;
             debugRow.WindowTitle = row.WindowTitle;
@@ -220,6 +251,9 @@ public static class TabSnapshotFiller
             debugRow.StartTimeText = row.StartTimeText;
             debugRow.CommandLineText = row.CommandLineText;
             debugRow.IsSelected = object.ReferenceEquals(row, processTab.SelectedRow);
+            debugRow.IsChecked = row.IsChecked;
+            debugRow.Description = row.Description;
+            debugRow.ExecutablePath = row.ExecutablePath;
             tabState.ProcessRows.Add(debugRow);
         }
     }
@@ -333,6 +367,8 @@ public static class TabSnapshotFiller
             mirror.CanToggle = row.CanToggle;
             mirror.ToggleHint = row.ToggleHint;
             mirror.IsSelfAutoStart = row.Item.IsSelfAutoStart;
+            mirror.ImpactText = row.ImpactText;
+            mirror.ImpactDetail = row.ImpactDetail;
             tabState.StartupRows.Add(mirror);
         }
         foreach (CustomStartupRow row in startupTab.CustomItems)
@@ -354,6 +390,7 @@ public static class TabSnapshotFiller
             tabState.CustomStartupRows.Add(mirror);
         }
         tabState.StartupEnvironmentText = startupTab.EnvironmentText;
+        tabState.StartupImpactStatusText = startupTab.ImpactStatusText;
         tabState.SummaryText = startupTab.SummaryText;
     }
 

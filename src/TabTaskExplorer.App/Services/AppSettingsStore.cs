@@ -18,6 +18,9 @@ public class AppSettings
     /// <summary>是否显示文件扩展名。</summary>
     public bool ShowFileExtensions { get; set; } = true;
 
+    /// <summary>磁盘视图是否默认使用矩形图；旧配置缺少此字段时保持 false，即原有列表模式。</summary>
+    public bool DiskShowTreemap { get; set; } = false;
+
     /// <summary>文件列表可见列：逗号分隔的列标识（Name/Modified/Type/Size/Attributes）。</summary>
     public string FileVisibleColumns { get; set; } = "Name,Modified,Type,Size,Attributes";
 
@@ -56,6 +59,18 @@ public class AppSettings
 
     /// <summary>是否开机自启（Windows 注册表 / Linux 自启动 / macOS LaunchAgent）。</summary>
     public bool AutoStart { get; set; } = false;
+
+    /// <summary>
+    /// 程序启动时主窗口弹出到哪个屏幕：Primary（主屏幕，默认）/ Mouse（鼠标所在屏幕）/ Screen（<see cref="StartupScreenKey"/> 指定的屏幕）。
+    /// 目标屏幕不可用（例如拔掉显示器）时自动回退到主屏幕。
+    /// </summary>
+    public string StartupScreenMode { get; set; } = StartupScreenModes.Primary;
+
+    /// <summary>
+    /// 指定屏幕的标识：由显示器名称与当前分辨率、位置组成，仅当 <see cref="StartupScreenMode"/> 为 Screen 时使用。
+    /// 显示器热插拔导致原标识匹配不到时回退到主屏幕。
+    /// </summary>
+    public string StartupScreenKey { get; set; } = string.Empty;
 
     /// <summary>
     /// 用户自定义启动项：本程序每次开机后首次启动时检查，未在本次开机拉起过的条目自动拉起。
@@ -191,6 +206,9 @@ public class AppSettings
 
     /// <summary>是否已为既有配置补入「滚动长截图」的默认快捷键；只补一次，用户删除后不再重复添加。</summary>
     public bool ScrollShotShortcutSeeded { get; set; } = false;
+
+    /// <summary>是否已为旧配置补入快速命令面板默认快捷键；只补一次，用户删除后不复活。</summary>
+    public bool CommandPaletteShortcutSeeded { get; set; } = false;
 
     /// <summary>文字识别语言；留空表示 Windows 使用系统已安装语言，Tesseract 使用 eng+chi_sim 默认值。</summary>
     public string OcrLanguage { get; set; } = string.Empty;
@@ -463,6 +481,7 @@ public class AppSettingsStore
             settings.ShortcutsMigrated = true;
             settings.PinShotShortcutSeeded = true;
             settings.ScrollShotShortcutSeeded = true;
+            settings.CommandPaletteShortcutSeeded = true;
             settings.Hotkeys = new List<HotkeySetting>();
             settings.GlobalHotkeys = new List<HotkeySetting>();
             return;
@@ -544,6 +563,24 @@ public class AppSettingsStore
                 settings.Shortcuts.Add(HotkeySetting.CreateScrollShotDefault());
             }
             settings.ScrollShotShortcutSeeded = true;
+        }
+        // 既有配置补入快速命令面板 Ctrl+K：只补一次，用户删除后不再恢复
+        if (!settings.CommandPaletteShortcutSeeded)
+        {
+            bool exists = false;
+            foreach (HotkeySetting shortcut in settings.Shortcuts)
+            {
+                if (string.Equals(shortcut.ActionName, "CommandPalette", StringComparison.Ordinal))
+                {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists)
+            {
+                settings.Shortcuts.Add(HotkeySetting.Create("CommandPalette", "K", true, false, false, false, "Local"));
+            }
+            settings.CommandPaletteShortcutSeeded = true;
         }
         // 迁移完成后清空旧字段，避免后续保存继续写入两份重复配置
         settings.Hotkeys = new List<HotkeySetting>();

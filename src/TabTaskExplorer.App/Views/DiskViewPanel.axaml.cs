@@ -11,6 +11,7 @@ using TabTaskExplorer.App.Services;
 using TabTaskExplorer.App.ViewModels;
 using TabTaskExplorer.Kernel.Abstractions;
 using TabTaskExplorer.Kernel.Models;
+using TabTaskExplorer.Kernel.Services;
 
 namespace TabTaskExplorer.App.Views;
 
@@ -26,6 +27,8 @@ public partial class DiskViewPanel : UserControl
     public DiskViewPanel()
     {
         this.InitializeComponent();
+        this.DataContextChanged += this.OnPanelDataContextChanged;
+        this.TreemapCanvas.ItemActivated += this.OnTreemapItemActivated;
         // 拖拽源与落点：磁盘视图内只做移动或复制，不触发任何删除源文件的额外行为
         this.AddHandler(InputElement.PointerPressedEvent, this.OnPointerPressedForDrag, RoutingStrategies.Bubble, handledEventsToo: true);
         this.AddHandler(InputElement.PointerMovedEvent, this.OnPointerMovedForDrag, RoutingStrategies.Bubble, handledEventsToo: true);
@@ -50,6 +53,53 @@ public partial class DiskViewPanel : UserControl
 
     /// <summary>拖拽结束后的点击抑制截止时间（防止拖放被误判为展开或收起）。</summary>
     private long suppressTapUntil;
+
+    private DiskViewPanelViewModel? subscribedViewModel;
+    private TreemapItem? treemapContextItem;
+    private bool viewModeInitialized;
+
+    /// <summary>订阅矩形图偏好变化，由现有主窗口设置统一持久化，不新增配置文件。</summary>
+    private void OnPanelDataContextChanged(object? sender, EventArgs e)
+    {
+        if (this.subscribedViewModel != null)
+        {
+            this.subscribedViewModel.TreemapPreferenceChanged -= this.OnTreemapPreferenceChanged;
+        }
+        this.subscribedViewModel = this.ViewModel;
+        this.viewModeInitialized = false;
+        if (this.subscribedViewModel != null)
+        {
+            this.subscribedViewModel.TreemapPreferenceChanged += this.OnTreemapPreferenceChanged;
+        }
+        this.TryInitializeViewMode();
+    }
+
+    /// <summary>视图挂到窗口后才能取到主窗口设置；此时再应用一次初始模式。</summary>
+    protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        this.TryInitializeViewMode();
+    }
+
+    private void TryInitializeViewMode()
+    {
+        if (this.viewModeInitialized || this.subscribedViewModel == null || this.MainViewModel == null)
+        {
+            return;
+        }
+        this.viewModeInitialized = true;
+        this.subscribedViewModel.InitializeViewMode(this.MainViewModel.Settings.DiskShowTreemap);
+    }
+
+    private void OnTreemapPreferenceChanged(object? sender, EventArgs e)
+    {
+        if (this.MainViewModel == null || this.ViewModel == null)
+        {
+            return;
+        }
+        this.MainViewModel.Settings.DiskShowTreemap = this.ViewModel.IsTreemapMode;
+        this.MainViewModel.PersistSettings();
+    }
 
     /// <summary>主窗口视图模型（用于新标签打开、复制路径到剪贴板）。</summary>
     private MainWindowViewModel? MainViewModel
@@ -359,6 +409,11 @@ public partial class DiskViewPanel : UserControl
             UiLogger.Log("程序行为", "磁盘视图空白处菜单返回上一级：未找到视图模型 结果=失败，本次返回取消");
             return;
         }
+        if (viewModel.IsTreemapMode && viewModel.TreemapCanGoUp)
+        {
+            viewModel.NavigateTreemapUp();
+            return;
+        }
         viewModel.NavigateUp();
         UiLogger.Log("程序行为", "磁盘视图空白处菜单返回上一级：新根目录="
             + (string.IsNullOrEmpty(viewModel.RootPathInput) ? "此电脑" : viewModel.RootPathInput) + " 结果=成功");
@@ -599,6 +654,11 @@ public partial class DiskViewPanel : UserControl
     {
         if (this.DataContext is DiskViewPanelViewModel viewModel)
         {
+            if (viewModel.IsTreemapMode && viewModel.TreemapCanGoUp)
+            {
+                viewModel.NavigateTreemapUp();
+                return;
+            }
             string originalRoot = viewModel.RootPathInput == null ? string.Empty : viewModel.RootPathInput;
             viewModel.NavigateUp();
             string newRoot = viewModel.RootPathInput == null ? string.Empty : viewModel.RootPathInput;
@@ -638,6 +698,103 @@ public partial class DiskViewPanel : UserControl
         }
         UiLogger.Log("程序行为", "点击目录条目：行路径=" + row.FullPath + " 结果=已请求切换该目录的展开或收起状态");
         viewModel.ToggleRow(row);
+    }
+
+    private void OnTreemapItemActivated(object? sender, TreemapItemEventArgs e)
+    {
+        if (this.ViewModel == null)
+        {
+            return;
+        }
+        if (e.Item.IsOther)
+        {
+            this.ViewModel.SetTreemapTransientMessage("“其他”是多个较小项目的聚合，不对应真实目录，不能下钻或打开。");
+            return;
+        }
+        if (e.Item.IsDirectory)
+        {
+            this.ViewModel.DrillIntoTreemapDirectory(e.Item);
+            return;
+        }
+        this.ViewModel.SetTreemapTransientMessage("文件节点不参与目录下钻；请右键选择“打开”或“复制路径”。");
+    }
+
+    private void OnTreemapUpClick(object? sender, RoutedEventArgs e)
+    {
+        this.ViewModel?.NavigateTreemapUp();
+    }
+
+    private void OnTreemapMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        this.treemapContextItem = this.TreemapCanvas.HoveredItem ?? this.TreemapCanvas.ItemAtLastPointer;
+        DiskRow? row = this.GetTreemapContextRow();
+        if (sender is ContextMenu menu)
+        {
+            foreach (object? item in menu.Items)
+            {
+                if (item is MenuItem menuItem)
+                {
+                    if (menuItem.Header is string header && (header == "打开" || header == "复制路径"))
+                    {
+                        menuItem.IsEnabled = row != null;
+                    }
+                }
+            }
+        }
+    }
+
+    private void OnTreemapOpenClick(object? sender, RoutedEventArgs e)
+    {
+        DiskRow? row = this.GetTreemapContextRow();
+        if (row == null)
+        {
+            return;
+        }
+        this.OpenRowPath(row.FullPath, row.IsDirectory, false);
+        UiLogger.Log("程序行为", "矩形图右键打开：路径=" + row.FullPath + " 类型=" + row.EntryTypeText);
+    }
+
+    private void OnTreemapCopyPathClick(object? sender, RoutedEventArgs e)
+    {
+        DiskRow? row = this.GetTreemapContextRow();
+        if (row == null)
+        {
+            return;
+        }
+        this.MainViewModel?.CopyPathsToClipboard(new List<string> { row.FullPath });
+        UiLogger.Log("程序行为", "矩形图右键复制路径：路径=" + row.FullPath);
+    }
+
+    private DiskRow? GetTreemapContextRow()
+    {
+        if (this.ViewModel == null)
+        {
+            return null;
+        }
+        // 菜单打开时固化目标，避免鼠标移到菜单项后丢失画布悬停状态。
+        TreemapItem? item = this.treemapContextItem
+            ?? this.TreemapCanvas.HoveredItem
+            ?? this.TreemapCanvas.ItemAtLastPointer;
+        return item == null ? null : this.ViewModel.FindTreemapRow(item);
+    }
+
+    /// <summary>面板内 F5 直接完全重扫；输入框内保留普通编辑行为。</summary>
+    private void OnPanelKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (this.ViewModel == null || e.Handled || e.Source is TextBox)
+        {
+            return;
+        }
+        if (e.Key == Key.F5)
+        {
+            this.ViewModel.StartFullRefresh();
+            e.Handled = true;
+        }
+        else if (this.ViewModel.IsTreemapMode && e.Key == Key.Back)
+        {
+            this.ViewModel.NavigateTreemapUp();
+            e.Handled = true;
+        }
     }
 
     /// <summary>点击表头：按该列排序（重复点击同一列切换升序降序），随后刷新表头箭头。</summary>
@@ -783,7 +940,7 @@ public partial class DiskViewPanel : UserControl
         DiskViewPanelViewModel? viewModel = this.ViewModel;
         List<string> sourcePaths = FileDropPolicy.CollectSourcePaths(e.DataTransfer, out bool isInternal, out FileDragMode mode);
         DiskRow? row = FindDiskRowFromSource(e.Source);
-        string target = row == null ? (viewModel == null ? string.Empty : viewModel.RootPathInput)
+        string target = row == null ? (viewModel == null ? string.Empty : viewModel.ResolveTargetDirectory(null))
             : (row.IsDirectory ? row.FullPath : string.Empty);
         if (viewModel == null || sourcePaths.Count == 0 || target.Length == 0)
         {
@@ -814,7 +971,7 @@ public partial class DiskViewPanel : UserControl
         MainWindowViewModel? mainViewModel = this.MainViewModel;
         List<string> sourcePaths = FileDropPolicy.CollectSourcePaths(e.DataTransfer, out bool isInternal, out FileDragMode mode);
         DiskRow? row = FindDiskRowFromSource(e.Source);
-        string target = row == null ? (viewModel == null ? string.Empty : viewModel.RootPathInput)
+        string target = row == null ? (viewModel == null ? string.Empty : viewModel.ResolveTargetDirectory(null))
             : (row.IsDirectory ? row.FullPath : string.Empty);
         if (viewModel == null || mainViewModel == null || sourcePaths.Count == 0 || target.Length == 0)
         {

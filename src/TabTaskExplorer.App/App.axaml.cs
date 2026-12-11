@@ -9,6 +9,7 @@ using TabTaskExplorer.App.Services;
 using TabTaskExplorer.App.ViewModels;
 using TabTaskExplorer.App.Views;
 using TabTaskExplorer.Kernel.Abstractions;
+using TabTaskExplorer.Kernel.Services;
 
 namespace TabTaskExplorer.App;
 
@@ -46,6 +47,9 @@ public class App : Application
             desktop.MainWindow = new MainWindow();
             desktop.MainWindow.DataContext = new MainWindowViewModel(services);
 
+            // 启动弹出屏幕：窗口尚未显示前按设置定位到主屏幕 / 鼠标所在屏幕 / 指定屏幕
+            StartupScreenService.Apply(desktop.MainWindow, ((MainWindowViewModel)desktop.MainWindow.DataContext).Settings);
+
             // 多窗口注册表：主窗口登记在册，窗口真正关闭后由 Closed 事件注销
             WindowRegistry.Init(services);
             WindowRegistry.Register((MainWindow)desktop.MainWindow);
@@ -67,18 +71,14 @@ public class App : Application
             // 单实例命令管道：第二实例把系统唤起的路径转发到这里（UI 线程处理）
             SingleInstanceService.StartServer(new Action<string>(this.HandleExternalCommand));
 
-            // 程序启动参数：系统唤起直接拉起本进程时带入的文件夹路径，走系统唤起去重打开流程
-            string[]? startupArgs = desktop.Args;
-            if (startupArgs != null)
+            // 程序启动参数：命令行、文件关联、资源管理器 /select 与降级启动都走同一解析入口。
+            // 无参数时不额外调用 Show/Activate，仍由 Avalonia 正常显示主窗口。
+            SelectPathParseResult startupRequest = SelectPathCommandLine.Parse(desktop.Args);
+            bool startupIsFocusOnly = !startupRequest.HasError && startupRequest.Requests.Count == 1
+                && startupRequest.Requests[0].Kind == SelectPathLaunchKind.Focus;
+            if (!startupIsFocusOnly)
             {
-                foreach (string arg in startupArgs)
-                {
-                    if (!string.IsNullOrWhiteSpace(arg))
-                    {
-                        Services.UiLogger.Log("程序行为", "收到系统唤起转发的路径：来源=程序启动参数 路径=" + arg);
-                        mainViewModel.OpenPathFromSystem(arg.Trim(), "程序启动参数");
-                    }
-                }
+                this.HandleLaunchRequests(startupRequest, "程序启动参数");
             }
 
             // 开机自启：以配置为准重新写入系统注册并校验结果，保证设置与系统真实状态一致
@@ -135,24 +135,61 @@ public class App : Application
 
     /// <summary>
     /// 外部命令统一入口（单实例管道消息，UI 线程执行）：
-    /// FOCUS = 激活主窗口；OPEN = 逐行路径交给系统唤起去重打开流程。
+    /// 旧 FOCUS = 激活主窗口；旧 OPEN = 逐行普通路径；SELECT = Base64 JSON 定位单个目标；
+    /// LAUNCH = 批量结构化请求（含参数错误）。任何命令都不会创建第二个主窗口。
     /// </summary>
     private void HandleExternalCommand(string message)
     {
         string[] lines = message.Split('\n');
-        if (lines.Length == 0)
-        {
-            return;
-        }
-        string command = lines[0].Trim();
+        string command = lines.Length == 0 ? string.Empty : lines[0].Trim();
         Services.UiLogger.Log("程序行为", "收到外部命令并解析：来源=单实例命令管道 命令类型=" + command
-            + " 命令总行数=" + lines.Length + " 命令内容=" + message.Replace("\n", " | "));
+            + " 命令总行数=" + lines.Length + " 消息长度=" + message.Length);
         if (string.Equals(command, "FOCUS", StringComparison.Ordinal))
         {
             Services.UiLogger.Log("程序行为", "收到外部聚焦请求：来源=单实例命令管道，开始激活主窗口");
             this.ShowMainWindow();
             return;
         }
+
+        if (SelectPathCommandLine.TryParseSelectMessage(message, out string selectPath, out string selectError))
+        {
+            MainWindowViewModel? selectTarget = this.CurrentMainWindow?.DataContext as MainWindowViewModel;
+            if (selectTarget == null)
+            {
+                this.ReportLaunchFailure("定位失败：当前没有可承接请求的主窗口。目标=" + selectPath);
+                return;
+            }
+
+            Services.UiLogger.Log("程序行为", "收到结构化 SELECT 定位请求：来源=单实例命令管道 目标=" + selectPath
+                + " 承接窗口标签总数=" + selectTarget.Tabs.Count);
+            this.HandleResolvedRequest(selectTarget, new SelectPathLaunchRequest
+            {
+                Kind = SelectPathLaunchKind.Reveal,
+                TargetPath = selectPath,
+            }, "单实例命令管道");
+            return;
+        }
+
+        if (message.StartsWith("SELECT:", StringComparison.Ordinal))
+        {
+            this.ReportLaunchFailure("定位命令解析失败：" + selectError);
+            return;
+        }
+
+        if (SelectPathCommandLine.TryParseLaunchMessage(message, out IReadOnlyList<SelectPathLaunchRequest> requests,
+            out string launchError))
+        {
+            this.HandleLaunchRequests(new SelectPathParseResult(requests,
+                hasError: !string.IsNullOrWhiteSpace(launchError), error: launchError), "单实例命令管道");
+            return;
+        }
+
+        if (message.StartsWith("LAUNCH:", StringComparison.Ordinal))
+        {
+            this.ReportLaunchFailure("批量启动命令解析失败：" + launchError);
+            return;
+        }
+
         if (string.Equals(command, "OPEN", StringComparison.Ordinal))
         {
             int pathCount = 0;
@@ -163,6 +200,7 @@ public class App : Application
                     pathCount++;
                 }
             }
+
             MainWindow? targetWindow = this.CurrentMainWindow;
             MainWindowViewModel? target = targetWindow?.DataContext as MainWindowViewModel;
             if (target == null)
@@ -171,6 +209,7 @@ public class App : Application
                     + " 待打开路径条数=" + pathCount + " 已登记窗口数=" + WindowRegistry.GetAllWindows().Count);
                 return;
             }
+
             Services.UiLogger.Log("程序行为", "外部打开命令已受理：来源=单实例命令管道 待打开路径条数=" + pathCount
                 + " 承接窗口序号=" + WindowRegistry.GetWindowIndex(targetWindow)
                 + " 承接窗口状态=" + targetWindow!.WindowState
@@ -182,12 +221,87 @@ public class App : Application
                 {
                     continue;
                 }
-                Services.UiLogger.Log("程序行为", "收到系统唤起转发的路径：来源=单实例命令管道 路径=" + path);
-                target.OpenPathFromSystem(path, "单实例命令管道");
+
+                this.HandleResolvedRequest(target, new SelectPathLaunchRequest
+                {
+                    Kind = SelectPathLaunchKind.Open,
+                    TargetPath = path,
+                }, "单实例命令管道");
             }
+
             return;
         }
-        Services.UiLogger.Log("程序行为", "收到无法识别的外部命令，已忽略：命令内容=" + message.Replace("\n", " | "));
+
+        Services.UiLogger.Log("程序行为", "收到无法识别的外部命令，已忽略：命令类型=" + command
+            + " 消息长度=" + message.Length);
+    }
+
+    /// <summary>依次处理启动解析结果；参数错误明确提示，路径不存在也不会静默忽略。</summary>
+    private void HandleLaunchRequests(SelectPathParseResult parsed, string source)
+    {
+        MainWindowViewModel? target = this.MainViewModel;
+        if (target == null)
+        {
+            Services.UiLogger.Log("程序行为", "启动参数处理跳过：主窗口视图模型尚未就绪 来源=" + source);
+            return;
+        }
+
+        bool reportedInvalidRequest = false;
+        foreach (SelectPathLaunchRequest request in parsed.Requests)
+        {
+            if (request.Kind == SelectPathLaunchKind.Focus)
+            {
+                this.ShowMainWindow();
+                continue;
+            }
+
+            if (request.Kind == SelectPathLaunchKind.Invalid)
+            {
+                reportedInvalidRequest = true;
+                this.ReportLaunchFailure(request.Error);
+                continue;
+            }
+
+            this.HandleResolvedRequest(target, request, source);
+        }
+
+        // 兼容结构化消息只有汇总错误、没有逐条 Invalid 的情况，同时避免同一参数错误弹两次。
+        if (parsed.HasError && !reportedInvalidRequest && !string.IsNullOrWhiteSpace(parsed.Error))
+        {
+            this.ReportLaunchFailure(parsed.Error);
+        }
+    }
+
+    /// <summary>校验本地路径后调用既有系统唤起去重流程；普通目录与旧行为一致，定位请求带显式选中语义。</summary>
+    private void HandleResolvedRequest(MainWindowViewModel fallbackTarget, SelectPathLaunchRequest request, string source)
+    {
+        bool reveal = request.Kind == SelectPathLaunchKind.Reveal;
+        SelectPathResolution resolution = SelectPathCommandLine.Resolve(request.TargetPath, reveal);
+        if (!resolution.Success)
+        {
+            Services.UiLogger.Log("程序行为", "启动路径校验失败：来源=" + source + " 动作=" + request.Kind
+                + " 原始路径=" + request.TargetPath + " 原因=" + resolution.Message);
+            this.ReportLaunchFailure(resolution.Message);
+            return;
+        }
+
+        Services.UiLogger.Log("程序行为", "启动路径解析成功：来源=" + source + " 动作=" + request.Kind
+            + " 目标=" + request.TargetPath + " 打开目录=" + resolution.DirectoryPath
+            + " 待选中=" + (resolution.SelectedPath.Length == 0 ? "无" : resolution.SelectedPath)
+            + " 说明=" + resolution.Message);
+        bool opened = fallbackTarget.OpenPathFromSystem(resolution.DirectoryPath, source, resolution.SelectedPath, reveal);
+        if (!opened)
+        {
+            this.ReportLaunchFailure("路径在打开前消失或无法访问：" + resolution.DirectoryPath);
+        }
+    }
+
+    /// <summary>显示启动/定位失败；消息框自身是辅助窗口，不会增加主窗口或任务栏按钮。</summary>
+    private void ReportLaunchFailure(string message)
+    {
+        Services.UiLogger.Log("程序行为", "启动参数处理失败：" + message);
+        this.ShowMainWindow();
+        MessageDialog.Show(this.CurrentMainWindow, "打开或定位失败", message);
     }
 
     /// <summary>窗口真正关闭（CloseToTray 取消关闭时不会触发）：从多窗口注册表注销。</summary>

@@ -93,6 +93,34 @@ public static class ProcessTreeBuilder
         }
     }
 
+    /// <summary>按展开集合过滤深度优先树行；折叠节点的全部后代都不会进入界面集合。</summary>
+    /// <param name="rows">完整深度优先树行。</param>
+    /// <param name="expandedProcessIds">已展开的父进程编号；搜索时调用方应先把匹配项祖先加入该集合。</param>
+    /// <returns>当前实际可见的树行。</returns>
+    public static IReadOnlyList<ProcessTreeRow> FilterVisibleRows(
+        IReadOnlyList<ProcessTreeRow> rows,
+        ISet<int> expandedProcessIds)
+    {
+        List<ProcessTreeRow> visible = new List<ProcessTreeRow>();
+        int collapsedDepth = -1;
+        for (int index = 0; index < rows.Count; index++)
+        {
+            ProcessTreeRow row = rows[index];
+            if (collapsedDepth >= 0 && row.Depth > collapsedDepth)
+            {
+                continue;
+            }
+            collapsedDepth = -1;
+            visible.Add(row);
+            bool hasChildren = index + 1 < rows.Count && rows[index + 1].Depth > row.Depth;
+            if (hasChildren && !expandedProcessIds.Contains(row.Process.ProcessId))
+            {
+                collapsedDepth = row.Depth;
+            }
+        }
+        return visible;
+    }
+
     /// <summary>按进程编号升序比较。</summary>
     private static int CompareByProcessId(ProcessInfo left, ProcessInfo right)
     {

@@ -1,5 +1,101 @@
 // TabTaskExplorer 网页端面板模块：目录/文件比对、进程监控、任务看板、连接管理与启动项管理。
 
+// ===== 安全清理只读扫描（网页端无清理、恢复、清空按钮或动作） =====
+function renderCleanupScan() {
+  const body = document.getElementById('cleanupScanBody');
+  const button = document.getElementById('cleanupScanButton');
+  if (!body || !button) { return; }
+  button.className = 'btn' + (cleanupScanBusy ? ' disabled' : '');
+  button.textContent = cleanupScanBusy ? '正在后台扫描…' : (cleanupScanData ? '重新只读扫描' : '开始只读扫描');
+
+  let html = '<div class="hint"><b>网页端仅扫描，清理/恢复请在桌面端操作。</b><br>'
+    + '扫描只使用内置的用户临时文件、本程序旧日志与缓存规则，不接受自定义路径；'
+    + '不会删除、移动、隔离、恢复或清空任何文件。</div>';
+  if (cleanupScanBusy) {
+    html += '<div class="workspaceProgress"><p>正在后台检查白名单目录、文件年龄、占用与重解析点……</p>'
+      + '<span class="hint">重复请求会由服务端合并为同一次扫描。</span></div>';
+    body.innerHTML = html;
+    return;
+  }
+  const data = cleanupScanData;
+  if (!data) {
+    html += '<div class="hint">尚未扫描。点击“开始只读扫描”后才会访问默认可重建缓存目录。</div>';
+    body.innerHTML = html;
+    return;
+  }
+  if (!data.readOnly && data.action !== 'cleanupscan') {
+    html += '<div class="hint">响应不是安全清理只读扫描结果，已停止渲染。</div>';
+    body.innerHTML = html;
+    return;
+  }
+
+  html += '<div class="connToolbar" style="align-items:center">'
+    + '<span class="hint" style="margin:0">状态：<b>' + esc(data.statusText || data.status || '未知') + '</b></span></div>';
+  if (typeof data.eligibleCount === 'number') {
+    html += '<div class="hint">候选 <b>' + esc(String(data.eligibleCount)) + '</b> 项，共 <b>'
+      + esc(data.totalSizeText || '0 B') + '</b>；已检查文件 ' + esc(String(data.filesScanned || 0))
+      + ' 个、目录 ' + esc(String(data.directoriesScanned || 0)) + ' 个；排除 '
+      + esc(String(data.excludedCount || 0)) + ' 项；错误 ' + esc(String(data.errorCount || 0)) + ' 个。</div>';
+  }
+  if (data.scopeText) { html += '<div class="hint">' + esc(data.scopeText) + '</div>'; }
+
+  const groups = data.groups || [];
+  if (groups.length > 0) {
+    html += '<div class="hint">规则分组（完整统计，文件样本见下表）</div>'
+      + '<table style="width:100%;max-width:100%"><tr><th>分组</th><th>风险</th><th>项数</th><th>总大小</th><th>建议项</th></tr>';
+    for (const group of groups) {
+      html += '<tr><td class="name">' + esc(group.displayName || group.ruleId || '') + '</td>'
+        + '<td>' + esc(group.riskText || '') + '</td>'
+        + '<td>' + esc(String(group.count || 0)) + '</td>'
+        + '<td>' + esc(group.totalSizeText || '') + '</td>'
+        + '<td>' + esc(String(group.recommendedCount || 0)) + '</td></tr>';
+    }
+    html += '</table>';
+  }
+
+  const items = data.items || [];
+  if (items.length > 0) {
+    html += '<div class="hint">候选文件样本（最多显示 ' + items.length + ' 项；网页不可勾选或清理）</div>'
+      + '<table style="width:100%;max-width:100%"><tr><th>规则</th><th>路径</th><th>大小</th><th>最后修改</th><th>风险</th><th>桌面处理方式</th></tr>';
+    for (const item of items) {
+      html += '<tr><td>' + esc(item.ruleName || '') + '</td>'
+        + '<td class="clip" title="' + escAttr(item.fullPath || '') + '">' + esc(item.fullPath || '') + '</td>'
+        + '<td>' + esc(item.sizeText || '') + '</td>'
+        + '<td>' + esc(item.modifiedText || '') + '</td>'
+        + '<td>' + esc(item.riskText || '') + '</td>'
+        + '<td>' + esc(item.deleteMethod || '移入隔离区，可恢复') + '</td></tr>';
+    }
+    html += '</table>';
+    if (data.hasMoreItems) {
+      html += '<div class="hint">仅列出前 ' + esc(String(data.itemSampleCount || items.length))
+        + ' 个样本；分组统计仍包含全部 ' + esc(String(data.eligibleCount || 0)) + ' 项。</div>';
+    }
+  } else if (data.status === 'completed' || data.status === 'limit-reached') {
+    html += '<div class="hint">没有发现符合保守规则的候选文件。</div>';
+  }
+
+  const excluded = data.excludedItems || [];
+  if (excluded.length > 0) {
+    html += '<details class="hint"><summary>排除项样本（' + esc(String(data.excludedCount || excluded.length))
+      + ' 项中的前 ' + excluded.length + ' 项）</summary>'
+      + '<table style="width:100%;max-width:100%"><tr><th>路径</th><th>排除原因</th></tr>';
+    for (const item of excluded) {
+      html += '<tr><td class="clip" title="' + escAttr(item.fullPath || '') + '">' + esc(item.fullPath || '') + '</td>'
+        + '<td>' + esc(item.reason || '') + '</td></tr>';
+    }
+    html += '</table></details>';
+  }
+
+  const errors = data.errorSamples || [];
+  if (errors.length > 0) {
+    html += '<details class="hint"><summary>错误摘要（' + esc(String(data.errorCount || errors.length)) + ' 个）</summary>';
+    for (const error of errors) { html += '<div style="white-space:pre-wrap">' + esc(error) + '</div>'; }
+    html += '</details>';
+  }
+  if (data.operationHint) { html += '<div class="hint"><b>' + esc(data.operationHint) + '</b></div>'; }
+  body.innerHTML = html;
+}
+
 // ===== 目录 / 文件比对（与桌面 ComparePanel 同构：路径栏 + 选项 + 对齐结果表） =====
 
 function cmpRowBackground(key) {
@@ -121,13 +217,76 @@ function cmpOpen(index) {
   doAction('compareopen', String(index));
 }
 
+const PROCESS_COLUMN_DEFINITIONS = [
+  { id: 'Cpu', title: '处理器', width: 70, sort: 'Cpu' },
+  { id: 'Name', title: '进程名称', width: 190, sort: 'Name' },
+  { id: 'User', title: '用户名', width: 130 },
+  { id: 'Pid', title: '编号', width: 64, sort: 'ProcessId' },
+  { id: 'Threads', title: '线程', width: 54 },
+  { id: 'Handles', title: '句柄', width: 58 },
+  { id: 'Priority', title: '优先级', width: 72 },
+  { id: 'Memory', title: '内存', width: 96, sort: 'Memory' },
+  { id: 'Io', title: 'I/O 读写', width: 110 },
+  { id: 'Started', title: '启动时间', width: 132 },
+  { id: 'CommandLine', title: '启动命令行', width: 320 },
+  { id: 'Window', title: '窗口标题', width: 220, sort: 'WindowTitle' }
+];
+let processSelectedColumn = 'Name';
+
+function processVisibleColumns(tab) {
+  const order = String(tab.processColumnOrder || PROCESS_COLUMN_DEFINITIONS.map(function (c) { return c.id; }).join(',')).split(',');
+  const hidden = new Set(String(tab.processHiddenColumns || '').split(',').filter(Boolean));
+  const result = [];
+  for (const id of order) {
+    const definition = PROCESS_COLUMN_DEFINITIONS.find(function (candidate) { return candidate.id === id; });
+    if (definition && (id === 'Name' || !hidden.has(id))) { result.push(definition); }
+  }
+  return result.length > 0 ? result : PROCESS_COLUMN_DEFINITIONS;
+}
+
+function processColumnEditorHtml(tab) {
+  let options = '';
+  for (const column of PROCESS_COLUMN_DEFINITIONS) {
+    const hidden = String(tab.processHiddenColumns || '').split(',').indexOf(column.id) >= 0;
+    options += '<option value="' + column.id + '"' + (column.id === processSelectedColumn ? ' selected' : '') + '>'
+      + column.title + (hidden ? '（已隐藏）' : '') + '</option>';
+  }
+  return '<select id="processColumnSelect" onchange="processSelectedColumn=this.value">' + options + '</select>'
+    + '<button class="btn" onclick="processColumnMove(-1)">上移</button>'
+    + '<button class="btn" onclick="processColumnMove(1)">下移</button>'
+    + '<button class="btn" onclick="processColumnToggle()">显示/隐藏</button>'
+    + '<button class="btn" onclick="processColumnReset()">恢复列</button>';
+}
+
+function processColumnMove(direction) {
+  doAction('processcolumn', (direction < 0 ? 'up,' : 'down,') + processSelectedColumn);
+}
+
+function processColumnToggle() {
+  doAction('processcolumn', 'toggle,' + processSelectedColumn);
+}
+
+function processColumnReset() {
+  doAction('processcolumn', 'reset');
+}
+
 // 进程监控：与桌面 ProcessPanel 同构（操作按钮 + 调节行 + 资源摘要 + 进程表格 + 走势图 + 详情区）
 function renderProcess(tab) {
   const rows = tab.processRows || [];
   const canAdjust = permissions.canModify && tab.detailSupported;
   let html = '<div class="procBar">'
     + '<button class="btn" onclick="clickBtn(null,\'processrefresh\')">刷新</button> '
-    + '<button class="btn' + (permissions.canModify ? '' : ' disabled') + '" onclick="processKill()">结束进程</button></div>';
+    + '<button class="btn' + (permissions.canModify ? '' : ' disabled') + '" onclick="processKill()">结束所选</button> '
+    + '<button class="btn" onclick="clickBtn(null,\'processview\',\'applications\')">应用</button> '
+    + '<button class="btn" onclick="clickBtn(null,\'processview\',\'tree\')">进程树</button> '
+    + '<button class="btn" onclick="clickBtn(null,\'processview\',\'list\')">列表</button> '
+    + '<span class="btn" onclick="processCopy(\'Details\',\'Name\')">复制</span> '
+    + processColumnEditorHtml(tab)
+    + '<label><input type="checkbox" ' + (tab.processHideSystem ? 'checked' : '')
+    + ' onchange="clickBtn(null,\'processhidesystem\')"> 隐藏系统进程</label> '
+    + '<input id="processSearch" placeholder="搜索名称、PID、路径或命令行" style="width:240px" value="'
+    + escAttr(tab.processSearchText || '') + '" onchange="processSearch(this.value)"> '
+    + '<span class="hint">' + ((tab.processCheckedCount || 0) > 0 ? '已勾选 ' + tab.processCheckedCount + ' 个进程' : '') + '</span></div>';
   // 调节行：优先级下拉 + CPU 亲和性输入（与桌面调节行同构，非 Windows 平台或未放行修改权限时整体灰化）
   html += '<div class="procCtrl"><span>优先级</span><select id="procPriority"' + (canAdjust ? '' : ' disabled') + '>';
   const priorityNames = ['低', '低于标准', '标准', '高于标准', '高', '实时'];
@@ -144,49 +303,104 @@ function renderProcess(tab) {
   if (tab.resourceText) {
     html += '<div class="hint">' + esc(tab.resourceText) + '</div>';
   }
-  html += tableOpenHtml('process', [70, 170, 130, 64, 54, 58, 72, 96, 110, 132, 320, 220])
-    + '<tr><th class="sortable" onclick="clickBtn(null,\'sort\',\'Cpu\')">处理器' + sortArrow(tab, 'Cpu') + '</th>'
-    + '<th class="sortable" onclick="clickBtn(null,\'sort\',\'Name\')">进程名称（树）' + sortArrow(tab, 'Name') + '</th>'
-    + '<th>用户名</th>'
-    + '<th class="sortable" onclick="clickBtn(null,\'sort\',\'ProcessId\')">编号' + sortArrow(tab, 'ProcessId') + '</th>'
-    + '<th>线程</th>'
-    + '<th>句柄</th>'
-    + '<th>优先级</th>'
-    + '<th class="sortable" onclick="clickBtn(null,\'sort\',\'Memory\')">内存' + sortArrow(tab, 'Memory') + '</th>'
-    + '<th>I/O 读写</th>'
-    + '<th>启动时间</th>'
-    + '<th>启动命令行</th>'
-    + '<th class="sortable" onclick="clickBtn(null,\'sort\',\'WindowTitle\')">窗口标题' + sortArrow(tab, 'WindowTitle') + '</th></tr>';
+  const columns = processVisibleColumns(tab);
+  const widths = columns.map(function (column) { return column.width; });
+  html += '<div class="processTableScroll" style="max-height:calc(100vh - 500px);min-height:180px;overflow:auto">';
+  html += tableOpenHtml('process', widths) + '<tr>';
+  for (const column of columns) {
+    if (column.id === 'Name') {
+      html += '<th class="sortable" onclick="clickBtn(null,\'sort\',\'Name\')"><input type="checkbox" title="全选当前可见进程" onclick="event.stopPropagation()" onchange="processCheckAll(this.checked)"> 进程名称' + sortArrow(tab, 'Name') + '</th>';
+    } else if (column.sort) {
+      html += '<th class="sortable" onclick="clickBtn(null,\'sort\',\'' + column.sort + '\')">' + column.title + sortArrow(tab, column.sort) + '</th>';
+    } else {
+      html += '<th>' + column.title + '</th>';
+    }
+  }
+  html += '</tr>';
   if (rows.length === 0) {
-    html += '<tr><td class="hint" colspan="12">暂无进程数据，正在刷新……</td></tr>';
+    html += '<tr><td class="hint" colspan="' + columns.length + '">没有匹配的进程，可清空搜索或关闭系统进程筛选。</td></tr>';
   }
   let rowIndex = 0;
   for (const row of rows) {
-    // 单击选中进程（与桌面 ListBox 选中一致），选中后可点「结束进程」与调节项
-    const displayName = (row.indentText || '') + row.name;
+    if (row.isGroup) {
+      let groupCells = '';
+      for (let columnIndex = 0; columnIndex < columns.length; columnIndex++) {
+        const column = columns[columnIndex];
+        if (column.id === 'Cpu') {
+          groupCells += '<td>' + esc(row.cpuText || '—') + '</td>';
+        } else if (column.id === 'Name') {
+          groupCells += '<td class="name"><span class="text" style="cursor:pointer" onclick="processExpand(' + rowIndex + ')">'
+            + esc(row.displayNameText || row.name) + '</span> <span class="hint">' + esc(row.groupSummaryText || '') + '</span></td>';
+        } else {
+          groupCells += '<td></td>';
+        }
+      }
+      html += '<tr class="processGroup" data-i="' + rowIndex + '" ondblclick="processExpand(' + rowIndex + ')">'
+        + groupCells + '</tr>';
+      rowIndex++;
+      continue;
+    }
+    // 单击把可见行索引和修饰键传给服务端，与桌面共用 Ctrl/Shift 区间选择规则。
+    const displayName = row.displayNameText || ((row.indentText || '') + row.name);
     html += '<tr class="row' + (row.isSelected ? ' checked' : '') + '" data-i="' + rowIndex + '"'
-      + ' onclick="processSelect(' + row.processId + ')">'
-      + '<td>' + esc(row.cpuText || '—') + '</td>'
-      + '<td class="name"><span class="text" title="' + escAttr(displayName) + '">' + esc(displayName) + '</span></td>'
-      + '<td class="clip" title="' + escAttr(row.userNameText || '') + '">' + esc(row.userNameText || '—') + '</td>'
-      + '<td>' + row.processId + '</td>'
-      + '<td>' + esc(row.threadText || '—') + '</td>'
-      + '<td>' + esc(row.handleText || '—') + '</td>'
-      + '<td>' + esc(row.priorityText || '—') + '</td>'
-      + '<td>' + esc(row.memoryText) + '</td>'
-      + '<td>' + esc(row.ioText || '—') + '</td>'
-      + '<td>' + esc(row.startTimeText || '—') + '</td>'
-      + '<td class="clip" title="' + escAttr(row.commandLineText || '') + '">' + esc(row.commandLineText || '—') + '</td>'
-      + '<td class="clip" title="' + escAttr(row.windowTitle) + '">' + esc(row.windowTitle) + '</td></tr>';
+      + ' onclick="processClick(event,' + rowIndex + ')" ondblclick="processDoubleClick(event,' + rowIndex + ')">'
+    for (const column of columns) {
+      if (column.id === 'Cpu') {
+        html += '<td>' + esc(row.cpuText || '—') + '</td>';
+      } else if (column.id === 'Name') {
+        html += '<td class="name"><input type="checkbox" ' + (row.isChecked ? 'checked' : '')
+          + ' onclick="event.stopPropagation()" onchange="processCheck(' + row.processId + ',this.checked)">'
+          + '<span class="text" title="' + escAttr(row.executablePath || displayName) + '">' + esc(displayName) + '</span></td>';
+      } else if (column.id === 'User') {
+        html += '<td class="clip" title="' + escAttr(row.userNameText || '') + '">' + esc(row.userNameText || '—') + '</td>';
+      } else if (column.id === 'Pid') {
+        html += '<td>' + row.processId + '</td>';
+      } else if (column.id === 'Threads') {
+        html += '<td>' + esc(row.threadText || '—') + '</td>';
+      } else if (column.id === 'Handles') {
+        html += '<td>' + esc(row.handleText || '—') + '</td>';
+      } else if (column.id === 'Priority') {
+        html += '<td>' + esc(row.priorityText || '—') + '</td>';
+      } else if (column.id === 'Memory') {
+        html += '<td>' + esc(row.memoryText) + '</td>';
+      } else if (column.id === 'Io') {
+        html += '<td>' + esc(row.ioText || '—') + '</td>';
+      } else if (column.id === 'Started') {
+        html += '<td>' + esc(row.startTimeText || '—') + '</td>';
+      } else if (column.id === 'CommandLine') {
+        html += '<td class="clip" title="' + escAttr(row.commandLineText || '') + '">' + esc(row.commandLineText || '—') + '</td>';
+      } else if (column.id === 'Window') {
+        html += '<td class="clip" title="' + escAttr(row.windowTitle) + '">' + esc(row.windowTitle) + '</td>';
+      }
+    }
+    html += '</tr>';
     rowIndex++;
   }
-  html += '</table>';
+  html += '</table></div>';
   // 走势图：与桌面 ProcessTrendChart 同构（三条折线，最近 60 次采样，纵轴 0 到 100）
   html += '<div class="trendLegend">'
     + '<span><i style="background:#2E7D32"></i>系统处理器</span>'
     + '<span><i style="background:#7E57C2"></i>系统内存</span>'
     + '<span><i style="background:#EF6C00"></i>选中进程处理器</span></div>'
     + '<canvas id="trendCanvas" height="78"></canvas>';
+  // 泄漏提示与详情：与桌面共用同一持续增长判定和忽略规则。
+  if (tab.leakText) {
+    html += '<div class="hint" style="color:#C77700;white-space:pre-wrap">' + esc(tab.leakText) + '</div>';
+  }
+  html += '<div class="procCtrl"><span class="hint">窗口：</span>'
+    + '<button class="btn' + (canAdjust ? '' : ' disabled') + '" onclick="clickBtn(null,\'processwindow\',\'bringfront\')">前置</button>'
+    + '<button class="btn' + (canAdjust ? '' : ' disabled') + '" onclick="clickBtn(null,\'processwindow\',\'restore\')">还原</button>'
+    + '<button class="btn' + (canAdjust ? '' : ' disabled') + '" onclick="clickBtn(null,\'processwindow\',\'minimize\')">最小化</button>'
+    + '<button class="btn' + (canAdjust ? '' : ' disabled') + '" onclick="clickBtn(null,\'processwindow\',\'maximize\')">最大化</button>'
+    + '<button class="btn' + (canAdjust ? '' : ' disabled') + '" onclick="processCloseWindow()">关闭窗口</button>'
+    + '<button class="btn" title="全局窗口拾取仅桌面端可用">拾取窗口（仅桌面）</button>'
+    + '<button class="btn" onclick="clickBtn(null,\'processopenlocation\')">打开文件位置</button>'
+    + '<button class="btn" onclick="clickBtn(null,\'processmodules\')">模块</button>'
+    + '<button class="btn' + (canAdjust ? '' : ' disabled') + '" onclick="processDump()">创建转储</button>'
+    + '<button class="btn' + (canAdjust ? '' : ' disabled') + '" onclick="processDebug()">调试</button>'
+    + '<button class="btn" onclick="clickBtn(null,\'processleakignore\')">忽略此程序的泄漏提示</button>'
+    + '<button class="btn" onclick="clickBtn(null,\'processleakrestore\')">恢复全部忽略</button>'
+    + '<span class="hint">已忽略 ' + (tab.ignoredLeakCount || 0) + ' 项</span></div>';
   // 详情区：可执行文件、启动命令行、启动时间、进程所有者、优先级、CPU 亲和性（多行只读）
   html += '<div class="procDetail">' + esc(tab.detailText || '') + '</div>';
   return html;
@@ -267,8 +481,55 @@ function processSelectedRow() {
 
 function processSelect(processId) {
   if (currentTab && currentTab.tabType === 'process') {
-    doAction('processselect', processId);
+    doAction('processselect', String(processId));
   }
+}
+
+function processClick(event, rowIndex) {
+  const row = (currentTab.processRows || [])[rowIndex];
+  if (row && row.isGroup) { return; }
+  doAction('processselect', 'row:' + rowIndex + ','
+    + ((event.ctrlKey || event.metaKey) ? '1' : '0') + ',' + (event.shiftKey ? '1' : '0'));
+}
+
+function processExpand(rowIndex) {
+  doAction('processexpand', String(rowIndex));
+}
+
+function processDoubleClick(event, rowIndex) {
+  const row = (currentTab.processRows || [])[rowIndex];
+  if (row && row.canExpand) {
+    event.preventDefault();
+    processExpand(rowIndex);
+  }
+}
+
+async function processCopy(field, column) {
+  if (!currentTab || currentTab.tabType !== 'process') { return; }
+  try {
+    const response = await apiFetch(url('/api/action', {
+      a: 'processcopy', arg: (field || 'Details') + ',' + (column || 'Name')
+    }), { method: 'POST' });
+    const text = await response.text();
+    if (!response.ok) { flash(text || '复制失败'); return; }
+    if (!text) { flash('请先选中或勾选要复制的进程'); return; }
+    await copyProcessText(text);
+    flash('已复制进程信息');
+  } catch (error) {
+    flash('复制进程信息失败：' + error);
+  }
+}
+
+async function copyProcessText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try { await navigator.clipboard.writeText(text); return; } catch (error) { /* 非安全上下文时使用兼容入口 */ }
+  }
+  const helper = document.createElement('textarea');
+  helper.value = text;
+  document.body.appendChild(helper);
+  helper.select();
+  document.execCommand('copy');
+  document.body.removeChild(helper);
 }
 
 function processKill() {
@@ -276,12 +537,51 @@ function processKill() {
     flash('该端口未放行修改权限');
     return;
   }
+  const checked = (currentTab && currentTab.processRows || []).filter(function (row) { return row.isChecked; });
   const target = processSelectedRow();
-  if (!target) {
-    flash('请先在列表中选择要结束的进程');
+  if (checked.length === 0 && !target) {
+    flash('请先勾选或选择要结束的进程');
     return;
   }
-  doAction('processkill', target.processId);
+  const count = checked.length > 0 ? checked.length : 1;
+  if (!window.confirm('确认结束所选的 ' + count + ' 个进程？未保存的工作可能丢失。')) { return; }
+  doAction('processkill', checked.length > 0 ? '' : target.processId);
+}
+
+function processCloseWindow() {
+  if (!permissions.canModify) { flash('该端口未放行修改权限'); return; }
+  const target = processSelectedRow();
+  if (!target) { flash('请先选中要关闭窗口的进程'); return; }
+  if (!window.confirm('将向目标窗口发送关闭请求，未保存的工作可能丢失。确认继续？')) { return; }
+  doAction('processwindow', 'close');
+}
+
+function processDump() {
+  if (!permissions.canModify) { flash('该端口未放行修改权限'); return; }
+  const target = processSelectedRow();
+  if (!target) { flash('请先选中要转储的进程'); return; }
+  if (!window.confirm('将创建完整内存转储，可能包含敏感数据且耗时较长。确认继续？')) { return; }
+  doAction('processdump', String(target.processId));
+}
+
+function processDebug() {
+  if (!permissions.canModify) { flash('该端口未放行修改权限'); return; }
+  const target = processSelectedRow();
+  if (!target) { flash('请先选中要调试的进程'); return; }
+  if (!window.confirm('调试可能暂停进程，结束调试可能导致进程退出。确认启动系统注册调试器？')) { return; }
+  doAction('processdebug', String(target.processId));
+}
+
+function processCheck(processId, checked) {
+  doAction('processcheck', processId + ',' + (checked ? '1' : '0'));
+}
+
+function processCheckAll(checked) {
+  doAction('processcheckall', checked ? '1' : '0');
+}
+
+function processSearch(text) {
+  doAction('processsearch', text || '');
 }
 
 // 应用优先级：把选中进程的编号与下拉框索引回传（如 1234,3）
@@ -337,7 +637,17 @@ function renderBoard(tab) {
 }
 
 function renderGenericView(tab) {
-  // 通用降级视图：桌面端新增标签类型后即使网页端还没有专用渲染器，也能展示标题与关键摘要
+  // 新增任务管理器页面的统一骨架：与桌面 WorkspacePagePanel 显示同样的说明和接入进度。
+  const workspaceKinds = ['performance', 'services', 'network', 'history', 'widgets'];
+  if (workspaceKinds.indexOf(tab.tabType) >= 0) {
+    const detailLines = String(tab.detailText || '').split('\n');
+    let workspaceHtml = '<section class="workspacePage"><h2>' + esc(tab.title) + '</h2>'
+      + '<p>' + esc(detailLines[0] || '') + '</p>'
+      + '<div class="workspaceProgress"><b>功能接入进度</b><p>' + esc(detailLines[1] || '') + '</p>'
+      + '<span class="hint">' + esc(tab.summaryText || '') + '</span></div></section>';
+    return workspaceHtml;
+  }
+  // 其他通用降级视图：桌面端新增标签类型后即使网页端还没有专用渲染器，也能展示标题与关键摘要
   let html = '<div class="hint">「' + esc(tab.title) + '」暂时没有专用网页界面，以下为该视图的摘要信息。</div>';
   const lines = [];
   if (tab.currentPath) { lines.push('当前路径：' + tab.currentPath); }
@@ -349,6 +659,63 @@ function renderGenericView(tab) {
     html += '<div class="hint">' + esc(line) + '</div>';
   }
   return html;
+}
+
+// TCP/UDP 网络端点：与桌面 NetworkEndpointPanel 共用筛选和动作语义。
+function renderNetworkEndpoints(tab) {
+  const rows = tab.networkRows || [];
+  let html = '<div class="connToolbar">'
+    + '<span class="btn" onclick="clickBtn(null,\'networkrefresh\')">刷新</span>'
+    + '<input id="networkPort" placeholder="按端口精确搜索" value="' + escAttr(tab.networkPortQuery || '')
+    + '" onchange="doAction(\'networkport\',this.value)">'
+    + '<select onchange="doAction(\'networkstate\',this.value)">'
+    + networkOptions([['0','全部状态'],['1','监听'],['2','已连接']], tab.networkStateFilter) + '</select>'
+    + '<select onchange="doAction(\'networkprotocol\',this.value)">'
+    + networkOptions([['0','全部协议'],['1','TCP'],['2','TCPv6'],['3','UDP'],['4','UDPv6']], tab.networkProtocolFilter) + '</select>'
+    + '<label><input type="checkbox" ' + (tab.networkHideUnowned ? 'checked' : '')
+    + ' onchange="clickBtn(null,\'networkhideunowned\')"> 隐藏无归属</label>'
+    + '<label><input type="checkbox" ' + (tab.networkGroupByApplication ? 'checked' : '')
+    + ' onchange="clickBtn(null,\'networkgroup\')"> 按应用分组</label></div>';
+  html += '<div class="hint">' + esc(tab.detailText || '') + '</div>';
+  html += tableOpenHtml('network', [190, 80, 220, 220, 110, 80])
+    + '<tr><th>进程 / 分组</th><th>协议</th><th>本地地址</th><th>远程地址</th><th>状态</th><th>PID / 数量</th></tr>';
+  if (rows.length === 0) {
+    html += '<tr><td colspan="6" class="hint">没有匹配的网络端点，可调整筛选条件或稍后刷新。</td></tr>';
+  }
+  for (const row of rows) {
+    if (row.isGroup) {
+      html += '<tr class="networkGroup"><td colspan="6"><b>' + esc(row.name) + '</b>（' + row.count
+        + '）<span class="hint"> ' + esc(row.stateText || '') + '</span></td></tr>';
+      continue;
+    }
+    const key = escAttr(row.key);
+    html += '<tr class="row" ondblclick="networkLocate(\'' + key + '\')">'
+      + '<td>' + esc(row.name) + '</td><td>' + esc(row.protocol) + '</td>'
+      + '<td>' + esc(row.local) + '</td><td>' + esc(row.remote) + '</td>'
+      + '<td>' + esc(row.stateText) + '</td><td>' + row.processId
+      + (row.canDisconnect ? ' <span class="btn" onclick="event.stopPropagation();networkDisconnect(\'' + key + '\')">断开</span>' : '')
+      + '</td></tr>';
+  }
+  html += '</table><div class="hint summary">' + esc(tab.summaryText || '') + '</div>';
+  return html;
+}
+
+function networkOptions(options, selected) {
+  let html = '';
+  for (const item of options) {
+    html += '<option value="' + item[0] + '"' + (String(selected || 0) === item[0] ? ' selected' : '') + '>' + item[1] + '</option>';
+  }
+  return html;
+}
+
+function networkLocate(key) {
+  doAction('networklocate', key);
+}
+
+function networkDisconnect(key) {
+  if (!permissions.canModify) { flash('该端口未放行修改权限'); return; }
+  if (!window.confirm('确认断开选中的 IPv4 TCP 连接？未保存的网络操作可能中断。')) { return; }
+  doAction('networkdisconnect', key);
 }
 
 let connEditingId = '';
@@ -531,6 +898,9 @@ function renderStartup(tab) {
   if (tab.startupEnvironmentText) {
     html += '<div class="hint">' + esc(tab.startupEnvironmentText) + '</div>';
   }
+  if (tab.startupImpactStatusText) {
+    html += '<div class="hint" style="white-space:pre-wrap">' + esc(tab.startupImpactStatusText) + '</div>';
+  }
   html += '<div class="hint">自定义启动项在本程序每次开机后首次启动时检查；本次开机已拉起过的条目不会重复拉起。</div>';
 
   html += '<div class="hint">系统启动项（程序与服务）</div>';
@@ -542,8 +912,14 @@ function renderStartup(tab) {
   for (const row of systemRows) {
     const actionClass = row.canToggle && permissions.canModify ? 'btn' : 'btn disabled';
     html += '<tr>'
-      + '<td class="name"><span class="text" title="' + escAttr(row.commandText) + '">' + esc(row.name)
-      + (row.isSelfAutoStart ? '（本程序）' : '') + '</span></td>'
+      + '<td class="name"><span style="display:block;min-width:0;overflow:hidden">'
+      + '<span class="text" style="display:block" title="' + escAttr(row.commandText) + '">' + esc(row.name)
+      + (row.isSelfAutoStart ? '（本程序）' : '') + '</span>'
+      + '<details class="startupImpact" style="min-width:0;font-size:10px;color:var(--tte-text-muted)">'
+      + '<summary style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:help"'
+      + ' title="' + escAttr(row.impactDetail || '') + '">' + esc(row.impactText || '') + '</summary>'
+      + '<div style="white-space:pre-wrap;min-width:260px;max-width:460px;padding:4px 0">'
+      + esc(row.impactDetail || '') + '</div></details></span></td>'
       + '<td>' + esc(row.kindText) + '</td>'
       + '<td>' + esc(row.sourceText) + '</td>'
       + '<td>' + esc(row.scopeText) + '</td>'

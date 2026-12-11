@@ -31,6 +31,42 @@ public enum FileViewMode
     Content = 7,         // 内容
 }
 
+/// <summary>请求文件列表显示并滚动到指定条目。</summary>
+public sealed class RevealEntryEventArgs : EventArgs
+{
+    /// <summary>待定位条目的完整路径。</summary>
+    public string FullPath { get; }
+
+    /// <summary>条目在当前 VisibleRows 中的序号；-1 表示当前可见列表未找到。</summary>
+    public int VisibleIndex { get; }
+
+    public RevealEntryEventArgs(string fullPath, int visibleIndex)
+    {
+        this.FullPath = fullPath ?? string.Empty;
+        this.VisibleIndex = visibleIndex;
+    }
+}
+
+/// <summary>本地开发工具启动结果；失败时包含可直接展示的中文原因。</summary>
+public sealed class DevelopmentToolLaunchResult
+{
+    public bool Success { get; init; }
+
+    public string Message { get; init; } = string.Empty;
+
+    public string ExecutablePath { get; init; } = string.Empty;
+
+    public static DevelopmentToolLaunchResult Ok(string message, string executablePath)
+    {
+        return new DevelopmentToolLaunchResult { Success = true, Message = message, ExecutablePath = executablePath };
+    }
+
+    public static DevelopmentToolLaunchResult Fail(string message)
+    {
+        return new DevelopmentToolLaunchResult { Success = false, Message = message };
+    }
+}
+
 /// <summary>
 /// 文件标签页：一个标签对应一个独立的目录浏览上下文（当前路径、历史、排序、搜索、视图模式）。
 /// 路径为空字符串时表示"此电脑"根视图，展示全部磁盘分区。
@@ -102,6 +138,15 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     // 系统唤起“在文件夹中显示”挂起的待选中条目：列表加载完成后自动应用
     private string? pendingSelectPath;
 
+    /// <summary>最近一次由外部定位请求成功选中的完整路径；视图切换到该标签时据此补做滚动。</summary>
+    public string? SelectedPath { get; private set; }
+
+    /// <summary>用户手动改变选择后清除外部定位锚点，避免切换标签时滚回旧目标。</summary>
+    public void ClearSelectedPath()
+    {
+        this.SelectedPath = null;
+    }
+
     // 目录大小回填：切路径、刷新或关闭标签时取消，只让本订阅者退出共享计算
     private CancellationTokenSource? sizeBackfillCancellation;
 
@@ -109,6 +154,13 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
 
     /// <summary>当前目录变化事件（供主窗口记录"最近访问"）。</summary>
     public event EventHandler<string>? PathChanged;
+
+    /// <summary>请求视图把指定完整路径滚动到可见区域；参数为 VisibleRows 中的序号。</summary>
+    public event EventHandler<RevealEntryEventArgs>? EntryRevealRequested;
+
+    /// <summary>本地开发工具检测缓存：避免每次菜单绑定都扫描 PATH 与常见安装目录。</summary>
+    private static readonly Lazy<LocalDevelopmentToolAvailability> DevelopmentTools =
+        new Lazy<LocalDevelopmentToolAvailability>(DetectDevelopmentTools, System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
 
     /// <summary>界面绑定的条目列表（已经过排序与搜索过滤）。整表替换而非逐项增删，配合虚拟化保证大目录流畅。</summary>
     public IReadOnlyList<FileRow> VisibleRows
@@ -432,6 +484,41 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
         }
     }
 
+    /// <summary>当前标签是否能作为本机终端/VS Code 的工作目录。远程、压缩包、此电脑根视图均为 false。</summary>
+    public bool CanOpenLocalDevelopmentTools
+    {
+        get
+        {
+            return this.fileSystemProvider is DefaultFileSystemProvider
+                && !string.IsNullOrWhiteSpace(this.currentPath)
+                && Directory.Exists(this.currentPath);
+        }
+    }
+
+    /// <summary>是否检测到可启动的 Windows Terminal、cmd 或 PowerShell。</summary>
+    public bool CanOpenTerminal
+    {
+        get { return CanOpenLocalDevelopmentTools && DevelopmentTools.Value.TerminalPath.Length > 0; }
+    }
+
+    /// <summary>是否检测到 Visual Studio Code 且当前是本地目录。</summary>
+    public bool CanOpenVsCode
+    {
+        get { return CanOpenLocalDevelopmentTools && DevelopmentTools.Value.VsCodePath.Length > 0; }
+    }
+
+    /// <summary>终端菜单应显示的程序名称；未检测到时为空字符串。</summary>
+    public string TerminalToolName
+    {
+        get { return DevelopmentTools.Value.TerminalName; }
+    }
+
+    /// <summary>VS Code 菜单应显示的程序名称；未检测到时为空字符串。</summary>
+    public string VsCodeToolName
+    {
+        get { return DevelopmentTools.Value.VsCodePath.Length > 0 ? "Visual Studio Code" : string.Empty; }
+    }
+
     /// <summary>底部摘要文字：项目数量或提示信息。</summary>
     public string SummaryText
     {
@@ -626,9 +713,11 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     {
         if (path == this.currentPath)
         {
+            this.SelectedPath = null;
             this.Refresh();
             return;
         }
+        this.SelectedPath = null;
         this.LoadCore(path, true);
     }
 
@@ -658,6 +747,337 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
         this.forwardStack.RemoveAt(lastIndex);
         this.backStack.Add(this.currentPath);
         this.LoadCore(target, false);
+    }
+
+    /// <summary>鼠标后退侧键入口；无历史时返回 false，由视图保持事件未处理，不吞掉系统默认行为。</summary>
+    public bool TryGoBack()
+    {
+        if (!this.CanGoBack || this.backStack.Count == 0)
+        {
+            UiLogger.Log("导航行为", "鼠标后退被忽略：标签没有后退历史，保持事件未处理");
+            return false;
+        }
+
+        UiLogger.Log("导航行为", "鼠标后退：出发目录=" + DescribeDirectory(this.currentPath));
+        this.GoBack();
+        return true;
+    }
+
+    /// <summary>鼠标前进侧键入口；无历史时返回 false，不重复发目录枚举请求。</summary>
+    public bool TryGoForward()
+    {
+        if (!this.CanGoForward || this.forwardStack.Count == 0)
+        {
+            UiLogger.Log("导航行为", "鼠标前进被忽略：标签没有前进历史，保持事件未处理");
+            return false;
+        }
+
+        UiLogger.Log("导航行为", "鼠标前进：出发目录=" + DescribeDirectory(this.currentPath));
+        this.GoForward();
+        return true;
+    }
+
+    private static string DescribeDirectory(string path)
+    {
+        return string.IsNullOrEmpty(path) ? "此电脑" : path;
+    }
+
+    /// <summary>在当前本地目录打开终端；优先 Windows Terminal，其次 PowerShell、cmd。</summary>
+    public DevelopmentToolLaunchResult OpenTerminal()
+    {
+        if (!this.CanOpenLocalDevelopmentTools)
+        {
+            const string reason = "终端仅适用于已打开的本机文件夹；远程、压缩包和此电脑根视图不支持。";
+            UiLogger.Log("开发工具", "打开终端失败：当前目录=" + DescribeDirectory(this.currentPath) + " 原因=" + reason);
+            return DevelopmentToolLaunchResult.Fail(reason);
+        }
+
+        LocalDevelopmentToolAvailability tools = DevelopmentTools.Value;
+        if (tools.TerminalPath.Length == 0)
+        {
+            const string reason = "未检测到 Windows Terminal、PowerShell 或 cmd，无法打开终端。";
+            UiLogger.Log("开发工具", "打开终端失败：目录=" + this.currentPath + " 原因=" + reason);
+            return DevelopmentToolLaunchResult.Fail(reason);
+        }
+
+        try
+        {
+            ProcessStartInfo startInfo = new ProcessStartInfo
+            {
+                FileName = tools.TerminalPath,
+                WorkingDirectory = this.currentPath,
+                UseShellExecute = false,
+            };
+
+            // 路径只通过 WorkingDirectory 传递，绝不拼接进命令字符串；wt 也不接收可能含分号的目录参数。
+            // PowerShell/cmd 不附加 -Command/set-location，启动时直接继承该工作目录。
+            if (tools.TerminalKind == TerminalKind.PowerShell)
+            {
+                startInfo.ArgumentList.Add("-NoLogo");
+            }
+            else if (tools.TerminalKind == TerminalKind.CommandPrompt)
+            {
+                startInfo.ArgumentList.Add("/V:OFF");
+            }
+
+            Process? process = Process.Start(startInfo);
+            string message = "已在终端中打开：" + this.currentPath;
+            UiLogger.Log("开发工具", "打开终端成功：目录=" + this.currentPath + " 程序=" + tools.TerminalPath
+                + " 进程号=" + (process?.Id.ToString() ?? "未返回") + " 参数方式=独立参数列表，工作目录单独传递");
+            return DevelopmentToolLaunchResult.Ok(message, tools.TerminalPath);
+        }
+        catch (Exception error)
+        {
+            string reason = "启动终端失败：" + error.Message;
+            UiLogger.LogError("开发工具", "打开终端失败：目录=" + this.currentPath + " 程序=" + tools.TerminalPath, error);
+            return DevelopmentToolLaunchResult.Fail(reason);
+        }
+    }
+
+    /// <summary>用 VS Code 打开指定路径；传入选中条目时打开该文件/文件夹，否则打开当前目录。</summary>
+    public DevelopmentToolLaunchResult OpenVsCode(string? targetPath = null)
+    {
+        if (!this.CanOpenLocalDevelopmentTools)
+        {
+            const string reason = "VS Code 仅适用于已打开的本机文件夹；远程、压缩包和此电脑根视图不支持。";
+            UiLogger.Log("开发工具", "打开 VS Code 失败：当前目录=" + DescribeDirectory(this.currentPath) + " 原因=" + reason);
+            return DevelopmentToolLaunchResult.Fail(reason);
+        }
+
+        string target = string.IsNullOrWhiteSpace(targetPath) ? this.currentPath : targetPath.Trim();
+        if (!Path.IsPathFullyQualified(target))
+        {
+            target = Path.GetFullPath(Path.Combine(this.currentPath, target));
+        }
+
+        if (!string.Equals(target, this.currentPath, StringComparison.OrdinalIgnoreCase)
+            && !File.Exists(target) && !Directory.Exists(target))
+        {
+            string reason = "要交给 VS Code 的路径不存在：" + target;
+            UiLogger.Log("开发工具", "打开 VS Code 失败：" + reason);
+            return DevelopmentToolLaunchResult.Fail(reason);
+        }
+
+        string codePath = DevelopmentTools.Value.VsCodePath;
+        if (codePath.Length == 0)
+        {
+            const string reason = "未检测到 Visual Studio Code。请安装后重试，或确认 Code.exe 位于常见安装目录或 PATH 中。";
+            UiLogger.Log("开发工具", "打开 VS Code 失败：目录=" + this.currentPath + " 原因=" + reason);
+            return DevelopmentToolLaunchResult.Fail(reason);
+        }
+
+        try
+        {
+            ProcessStartInfo startInfo = new ProcessStartInfo
+            {
+                FileName = codePath,
+                WorkingDirectory = this.currentPath,
+                UseShellExecute = false,
+            };
+            startInfo.ArgumentList.Add(target);
+            Process? process = Process.Start(startInfo);
+            UiLogger.Log("开发工具", "打开 VS Code 成功：当前目录=" + this.currentPath + " 目标=" + target
+                + " 程序=" + codePath + " 进程号=" + (process?.Id.ToString() ?? "未返回")
+                + " 参数方式=ArgumentList 单参数传递");
+            return DevelopmentToolLaunchResult.Ok("已用 VS Code 打开：" + target, codePath);
+        }
+        catch (Exception error)
+        {
+            string reason = "启动 VS Code 失败：" + error.Message;
+            UiLogger.LogError("开发工具", "打开 VS Code 失败：目标=" + target + " 程序=" + codePath, error);
+            return DevelopmentToolLaunchResult.Fail(reason);
+        }
+    }
+
+    private static LocalDevelopmentToolAvailability DetectDevelopmentTools()
+    {
+        string? terminal = FindTerminal(out TerminalKind kind, out string terminalName);
+        string code = FindVsCode();
+        UiLogger.Log("开发工具", "本机程序检测完成：终端=" + (terminal ?? "未检测到")
+            + " 终端类型=" + kind + " VS Code=" + (code.Length == 0 ? "未检测到" : code));
+        return new LocalDevelopmentToolAvailability
+        {
+            TerminalPath = terminal ?? string.Empty,
+            TerminalKind = kind,
+            TerminalName = terminalName,
+            VsCodePath = code,
+        };
+    }
+
+    private static string? FindTerminal(out TerminalKind kind, out string name)
+    {
+        string? windowsTerminal = FindExecutable(new string[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Microsoft", "WindowsApps", "wt.exe"),
+            "wt.exe",
+        });
+        if (!string.IsNullOrEmpty(windowsTerminal))
+        {
+            kind = TerminalKind.WindowsTerminal;
+            name = "Windows Terminal";
+            return windowsTerminal;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            string systemDirectory = Environment.GetFolderPath(Environment.SpecialFolder.System);
+            string powerShell = Path.Combine(systemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            if (File.Exists(powerShell))
+            {
+                kind = TerminalKind.PowerShell;
+                name = "Windows PowerShell";
+                return powerShell;
+            }
+
+            string commandPrompt = Path.Combine(systemDirectory, "cmd.exe");
+            if (File.Exists(commandPrompt))
+            {
+                kind = TerminalKind.CommandPrompt;
+                name = "命令提示符";
+                return commandPrompt;
+            }
+        }
+
+        string? powerShellCrossPlatform = FindExecutable(new string[] { "pwsh", "powershell" });
+        if (!string.IsNullOrEmpty(powerShellCrossPlatform))
+        {
+            kind = TerminalKind.PowerShell;
+            name = "PowerShell";
+            return powerShellCrossPlatform;
+        }
+
+        string? shell = FindExecutable(new string[]
+        {
+            OperatingSystem.IsMacOS() ? "Terminal" : "x-terminal-emulator",
+            "gnome-terminal", "konsole", "xfce4-terminal",
+        });
+        if (!string.IsNullOrEmpty(shell))
+        {
+            kind = TerminalKind.Other;
+            name = Path.GetFileName(shell);
+            return shell;
+        }
+
+        kind = TerminalKind.None;
+        name = string.Empty;
+        return null;
+    }
+
+    private static string FindVsCode()
+    {
+        List<string> candidates = new List<string>();
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        candidates.Add(Path.Combine(localAppData, "Programs", "Microsoft VS Code", "Code.exe"));
+        candidates.Add(Path.Combine(programFiles, "Microsoft VS Code", "Code.exe"));
+        candidates.Add(Path.Combine(programFilesX86, "Microsoft VS Code", "Code.exe"));
+        if (!OperatingSystem.IsWindows())
+        {
+            candidates.Add("/Applications/Visual Studio Code.app/Contents/MacOS/Electron");
+            candidates.Add("/usr/bin/code");
+            candidates.Add("/usr/local/bin/code");
+        }
+
+        foreach (string candidate in candidates)
+        {
+            try
+            {
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+            catch
+            {
+                // 个别系统目录不可枚举时继续尝试其他安装位置。
+            }
+        }
+
+        return FindExecutable(new string[] { OperatingSystem.IsWindows() ? "code.cmd" : "code", "code" }) ?? string.Empty;
+    }
+
+    private static string? FindExecutable(IEnumerable<string> candidates)
+    {
+        foreach (string candidate in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (Path.IsPathFullyQualified(candidate) || candidate.Contains(Path.DirectorySeparatorChar)
+                    || candidate.Contains(Path.AltDirectorySeparatorChar))
+                {
+                    if (File.Exists(candidate))
+                    {
+                        return candidate;
+                    }
+
+                    continue;
+                }
+
+                string? pathEnvironment = Environment.GetEnvironmentVariable("PATH");
+                if (string.IsNullOrWhiteSpace(pathEnvironment))
+                {
+                    continue;
+                }
+
+                foreach (string directory in pathEnvironment.Split(Path.PathSeparator))
+                {
+                    if (string.IsNullOrWhiteSpace(directory))
+                    {
+                        continue;
+                    }
+
+                    string fullPath = Path.Combine(directory.Trim(), candidate);
+                    if (File.Exists(fullPath))
+                    {
+                        return fullPath;
+                    }
+
+                    if (OperatingSystem.IsWindows() && !Path.HasExtension(candidate))
+                    {
+                        // 只返回可由 CreateProcess 直接启动的 exe；code.cmd 等批处理垫片不作为可用入口，
+                        // 避免为了启动它再拼接 cmd /c。常见安装目录的 Code.exe 已在上方优先检测。
+                        string executableWithExtension = fullPath + ".exe";
+                        if (File.Exists(executableWithExtension))
+                        {
+                            return executableWithExtension;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                UiLogger.Log("开发工具", "检测程序时跳过无效路径：候选=" + candidate + " 原因=" + ex.Message);
+            }
+        }
+
+        return null;
+    }
+
+    private enum TerminalKind
+    {
+        None,
+        WindowsTerminal,
+        PowerShell,
+        CommandPrompt,
+        Other,
+    }
+
+    private sealed class LocalDevelopmentToolAvailability
+    {
+        public string TerminalPath { get; init; } = string.Empty;
+
+        public string TerminalName { get; init; } = string.Empty;
+
+        public TerminalKind TerminalKind { get; init; }
+
+        public string VsCodePath { get; init; } = string.Empty;
     }
 
     /// <summary>返回上一层目录；已在磁盘根目录时回到此电脑视图，已在压缩包根时停住。</summary>
@@ -1345,12 +1765,26 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
                 continue;
             }
             this.pendingSelectPath = null;
+            this.SelectedPath = want;
+            this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedPath)));
+            int visibleIndexBeforeFilter = IndexOfVisibleRow(row);
+            if (visibleIndexBeforeFilter < 0 && this.SearchText.Length > 0)
+            {
+                // 外部定位不能被用户先前的搜索过滤挡住：清除过滤后目标才会出现在列表中。
+                UiLogger.Log("文件标签", "定位目标被当前搜索条件过滤，已清除搜索文本：路径=" + want
+                    + " 原搜索文本=" + this.SearchText);
+                this.SearchText = string.Empty;
+            }
+
             foreach (FileRow other in this.allRows)
             {
                 other.IsSelected = object.ReferenceEquals(other, row);
             }
             this.SummaryText = "已选中 " + row.DisplayName;
-            UiLogger.Log("文件标签", "系统唤起选中条目：路径=" + want + " 标签路径=" + this.currentPath);
+            int visibleIndex = this.IndexOfVisibleRow(row);
+            this.EntryRevealRequested?.Invoke(this, new RevealEntryEventArgs(want, visibleIndex));
+            UiLogger.Log("文件标签", "系统唤起选中条目：路径=" + want + " 标签路径=" + this.currentPath
+                + " 可见行序号=" + visibleIndex + " 滚动请求已发送=" + (visibleIndex >= 0));
             return;
         }
         if (listIsCurrent)
@@ -1361,6 +1795,20 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
                 + " 标签路径=" + this.currentPath + " 当前行数=" + this.allRows.Count
                 + " 前三行=" + string.Join(" ; ", SamplePaths(3)));
         }
+    }
+
+    /// <summary>查找行在当前过滤结果中的序号。</summary>
+    private int IndexOfVisibleRow(FileRow row)
+    {
+        for (int i = 0; i < this.visibleRows.Count; i++)
+        {
+            if (object.ReferenceEquals(this.visibleRows[i], row))
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>取前 N 行路径样本，供选中失败时的诊断日志定位路径不一致问题。</summary>
@@ -1408,6 +1856,7 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     /// <summary>同步更新历史与标题，随后把目录枚举派发到后台线程。</summary>
     private void LoadCore(string path, bool recordHistory)
     {
+        this.SelectedPath = null;
         if (recordHistory && path != this.currentPath)
         {
             this.backStack.Add(this.currentPath);
@@ -1420,6 +1869,9 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
         this.CanGoForward = this.forwardStack.Count > 0;
         this.SummaryText = "正在加载……";
         this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CurrentPath)));
+        this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanOpenLocalDevelopmentTools)));
+        this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanOpenTerminal)));
+        this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanOpenVsCode)));
         this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Title)));
         this.PathChanged?.Invoke(this, path);
 

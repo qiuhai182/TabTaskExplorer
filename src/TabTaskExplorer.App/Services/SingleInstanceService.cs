@@ -1,11 +1,11 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
+using TabTaskExplorer.Kernel.Services;
 
 namespace TabTaskExplorer.App.Services;
 
@@ -82,28 +82,20 @@ public static class SingleInstanceService
         UiLogger.Log("单实例服务", "命令管道服务端已启动：管道名称=" + PipeName);
     }
 
-    /// <summary>把启动参数组装为管道消息：有路径为 OPEN + 换行分隔的路径，无路径为聚焦命令。</summary>
-    private static string BuildMessage(string[] args)
+    /// <summary>
+    /// 把启动参数组装为管道消息：无参数保持旧 FOCUS；普通单路径保持旧 OPEN 换行协议；
+    /// 含 /select、多个参数或参数错误时使用 LAUNCH Base64 JSON，路径中的换行不会破坏分帧。
+    /// </summary>
+    public static string BuildMessage(string[] args)
     {
-        List<string> paths = new List<string>();
-        foreach (string arg in args)
+        string message = SelectPathCommandLine.BuildSingleInstanceMessage(args);
+        if (message.StartsWith("LAUNCH:", StringComparison.Ordinal))
         {
-            if (!string.IsNullOrWhiteSpace(arg))
-            {
-                paths.Add(arg.Trim());
-            }
+            UiLogger.Log("单实例服务", "启动参数已编码为结构化 LAUNCH 消息：参数个数=" + args.Length
+                + " 消息长度=" + message.Length);
         }
-        if (paths.Count == 0)
-        {
-            return "FOCUS";
-        }
-        StringBuilder builder = new StringBuilder("OPEN");
-        foreach (string path in paths)
-        {
-            builder.Append('\n');
-            builder.Append(path);
-        }
-        return builder.ToString();
+
+        return message;
     }
 
     /// <summary>

@@ -18,6 +18,18 @@ public interface IProcessDetailService
     /// <returns>详情对象；进程不存在或平台不支持时返回 null。</returns>
     ProcessDetail? GetDetail(int processId);
 
+    /// <summary>按需读取已加载模块；默认返回明确不支持，避免普通详情查询承担模块枚举成本。</summary>
+    /// <param name="processId">进程编号。</param>
+    /// <param name="modules">模块完整路径；部分读取失败时仍返回已获得的模块。</param>
+    /// <param name="message">失败、部分成功或不支持的中文说明。</param>
+    /// <returns>至少读取到一个模块返回 true。</returns>
+    bool TryGetModules(int processId, out IReadOnlyList<string> modules, out string message)
+    {
+        modules = System.Array.Empty<string>();
+        message = "当前平台不支持读取进程模块";
+        return false;
+    }
+
     /// <summary>
     /// 设置指定进程的优先级级别。
     /// </summary>

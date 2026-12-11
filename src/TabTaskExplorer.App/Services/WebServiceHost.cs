@@ -33,14 +33,22 @@ public class WebServiceHost
     private readonly WebSessionStore sessionStore = new WebSessionStore();
     private readonly WebRateLimiter rateLimiter = new WebRateLimiter();
     private readonly WebLoginFailureLimiter loginFailureLimiter = new WebLoginFailureLimiter();
+    private readonly WebCleanupScanService cleanupScanService;
     private WebEventHub? eventHub;
     private IWebWorkspaceBridge? bridge;
     private AppSettings? settings;
 
     /// <summary>构造网页端服务宿主；压缩服务用于读取压缩包内的文件内容。</summary>
     public WebServiceHost(IArchiveService archiveService)
+        : this(archiveService, new WebCleanupScanService())
+    {
+    }
+
+    /// <summary>注入只读扫描服务，供隔离的临时目录测试使用。</summary>
+    internal WebServiceHost(IArchiveService archiveService, WebCleanupScanService cleanupScanService)
     {
         this.archiveService = archiveService;
+        this.cleanupScanService = cleanupScanService ?? throw new ArgumentNullException(nameof(cleanupScanService));
     }
 
     /// <summary>实际监听成功的地址清单（启动成功后可读）。</summary>
@@ -495,6 +503,33 @@ public class WebServiceHost
         /// <summary>按路径分发请求。</summary>
         private void Dispatch(NetworkStream stream, HttpRequest request, WebAccessProfile profile)
         {
+            string path = request.Path;
+
+            // 清理能力在网页端采用显式白名单：只允许只读扫描动作，其他清理路径与动作均不进入桌面/工作区执行器。
+            if (path.StartsWith("/api/cleanup", StringComparison.OrdinalIgnoreCase))
+            {
+                this.WriteText(stream, "not found", 404);
+                return;
+            }
+            if (path == "/api/action" && request.Method == "POST")
+            {
+                string requestedAction = request.GetQuery("a");
+                if (string.Equals(requestedAction, WebCleanupScanService.ActionName, StringComparison.Ordinal))
+                {
+                    this.HandleCleanupScan(stream, request, profile);
+                    return;
+                }
+                if (requestedAction.StartsWith("cleanup", StringComparison.OrdinalIgnoreCase))
+                {
+                    request.AuditTarget = "已拒绝的清理动作=" + requestedAction;
+                    UiLogger.Log("网页端审计", "拒绝网页清理写动作：账号=" + WebSecurity.DescribeAccount(request.Account)
+                        + " 来源=" + request.RemoteAddress + " 动作=" + requestedAction
+                        + " 原因=网页端仅提供 cleanupscan 只读扫描，不提供清理、恢复或清空");
+                    this.WriteText(stream, "网页端仅支持安全清理只读扫描；清理、恢复和清空请在桌面端操作", 404);
+                    return;
+                }
+            }
+
             IWebWorkspaceBridge? bridge = this.host.bridge;
             if (bridge == null)
             {
@@ -502,7 +537,6 @@ public class WebServiceHost
                 return;
             }
 
-            string path = request.Path;
             if (path == "/" || path == "/index.html")
             {
                 string html;
@@ -680,6 +714,62 @@ public class WebServiceHost
                 return;
             }
             this.HandleWorkspaceAction(stream, request, path, profile, workspace);
+        }
+
+        /// <summary>
+        /// 安全清理只读扫描：沿用 /api/action 的认证、CSRF、同源、限流与写操作审计，
+        /// 额外限制回环来源、无路径白名单的完整本机方案和空参数；不检查也不需要修改/增删权限。
+        /// </summary>
+        private void HandleCleanupScan(NetworkStream stream, HttpRequest request, WebAccessProfile profile)
+        {
+            if (!WebCleanupScanPolicy.IsAllowedScope(profile, request.RemoteAddress, out string scopeReason))
+            {
+                request.AuditTarget = "拒绝：" + scopeReason;
+                UiLogger.Log("网页端审计", "拒绝安全清理只读扫描：账号=" + WebSecurity.DescribeAccount(request.Account)
+                    + " 来源=" + request.RemoteAddress + " 原因=" + scopeReason);
+                this.WriteText(stream, scopeReason, 403);
+                return;
+            }
+
+            List<string> queryKeys = new List<string>();
+            foreach (string pair in request.Query.Split('&'))
+            {
+                if (pair.Length == 0)
+                {
+                    continue;
+                }
+                int equals = pair.IndexOf('=');
+                queryKeys.Add(equals > 0 ? pair.Substring(0, equals) : pair);
+            }
+            if (WebCleanupScanPolicy.HasUnsupportedParameters(request.Body.Length, queryKeys))
+            {
+                request.AuditTarget = "拒绝：cleanupscan 携带路径、规则或其他参数";
+                UiLogger.Log("网页端审计", "拒绝安全清理只读扫描参数：账号=" + WebSecurity.DescribeAccount(request.Account)
+                    + " 来源=" + request.RemoteAddress + " 查询串长度=" + request.Query.Length
+                    + " 请求体字节数=" + request.Body.Length + " 原因=只允许无参数的内置固定规则扫描");
+                this.WriteText(stream, "cleanupscan 不接受路径、规则、请求体或其他参数；网页端不能指定任意扫描目录", 400);
+                return;
+            }
+
+            request.AuditTarget = "内置固定规则；无路径参数；只读扫描";
+            try
+            {
+                WebCleanupScanResponse response = this.host.cleanupScanService.ScanAsync().GetAwaiter().GetResult();
+                string json = JsonSerializer.Serialize(response, jsonOptions);
+                UiLogger.Log("网页端审计", "安全清理只读扫描完成：账号=" + WebSecurity.DescribeAccount(request.Account)
+                    + " 来源=" + request.RemoteAddress + " 状态=" + response.Status
+                    + " 已扫描文件=" + response.FilesScanned + " 目录=" + response.DirectoriesScanned
+                    + " 候选数=" + response.EligibleCount + " 字节=" + response.TotalBytes
+                    + " 排除数=" + response.ExcludedCount + " 错误数=" + response.ErrorCount
+                    + " 限制达到=" + response.LimitReached + "；未执行删除、移动、恢复或清空");
+                this.WriteBytes(stream, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json));
+            }
+            catch (Exception error)
+            {
+                UiLogger.LogError("网页端审计", "安全清理只读扫描失败：账号=" + WebSecurity.DescribeAccount(request.Account)
+                    + " 来源=" + request.RemoteAddress + "；未执行任何清理写动作", error);
+                this.WriteText(stream, "扫描失败，请查看本机日志（请求编号=" + request.RequestId + "）", 500);
+            }
         }
 
         /// <summary>通用界面动作：跟随桌面走桌面执行器，独立工作区走工作区执行器；参数取查询串，超长时取请求体。</summary>
@@ -888,6 +978,9 @@ public class WebServiceHost
             bool needModify = action == "togglehidden" || action == "toggleextensions" || action == "pin" || action == "unpin" || action == "chmod"
                 || action == "idetext" || action == "idesave" || action == "idesaveall" || action == "idereplace" || action == "idereplaceall"
                 || action == "processkill" || action == "processpriority" || action == "processaffinity"
+                || action == "processdump" || action == "processdebug" || action == "processopenlocation"
+                || action == "processwindow"
+                || action == "processleakignore" || action == "processleakrestore"
                 || action == "startuptoggle" || action == "startupcustomtoggle" || action == "startupcustomrun"
                 // 切换「贴图截图保存产物」属于修改设置；网页端显式复制写入系统剪贴板同样按修改权限管控
                 || action == "capturepinsave" || action == "capturecopy";

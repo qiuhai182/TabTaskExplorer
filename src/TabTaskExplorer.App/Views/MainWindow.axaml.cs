@@ -14,6 +14,8 @@ using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using TabTaskExplorer.App.Services;
 using TabTaskExplorer.App.ViewModels;
+using TabTaskExplorer.Kernel.Abstractions;
+using TabTaskExplorer.Kernel.Models;
 using TabTaskExplorer.Kernel.Services;
 
 namespace TabTaskExplorer.App.Views;
@@ -604,6 +606,11 @@ public partial class MainWindow : Window
         if (string.Equals(actionName, "ToggleIdeMode", StringComparison.Ordinal))
         {
             viewModel.ToggleIdeMode();
+            return;
+        }
+        if (string.Equals(actionName, "CommandPalette", StringComparison.Ordinal))
+        {
+            this.OpenCommandPalette();
             return;
         }
         if (string.Equals(actionName, "ToggleTheme", StringComparison.Ordinal))
@@ -2379,6 +2386,120 @@ public partial class MainWindow : Window
         UiLogger.Log("程序行为", "点击连接按钮：结果=已打开连接管理标签 标签总数=" + viewModel.Tabs.Count);
     }
 
+    private CommandPaletteWindow? commandPaletteWindow;
+    private CleanupCenterWindow? cleanupCenterWindow;
+
+    /// <summary>打开可恢复的安全清理中心；默认只扫描，不自动删除。</summary>
+    private void OpenCleanupCenter()
+    {
+        if (this.cleanupCenterWindow != null && this.cleanupCenterWindow.IsVisible)
+        {
+            this.cleanupCenterWindow.Activate();
+            return;
+        }
+        this.cleanupCenterWindow = new CleanupCenterWindow();
+        this.cleanupCenterWindow.Closed += delegate { this.cleanupCenterWindow = null; };
+        this.cleanupCenterWindow.ShowFor(this);
+        UiLogger.Log("安全清理", "打开清理中心：默认只扫描，用户确认后才隔离文件");
+    }
+
+    /// <summary>打开快速运行 / 计算 / 页面动作 / 进程结束命令面板。</summary>
+    private void OnCommandPaletteClick(object? sender, RoutedEventArgs e)
+    {
+        this.OpenCommandPalette();
+    }
+
+    /// <summary>构建当前主窗口的命令动作和真实进程回调；面板自身不执行未授权命令。</summary>
+    private void OpenCommandPalette()
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+
+        if (this.commandPaletteWindow != null && this.commandPaletteWindow.IsVisible)
+        {
+            this.commandPaletteWindow.Activate();
+            return;
+        }
+
+        IProcessProvider? processProvider = viewModel.Services.GetService(typeof(IProcessProvider)) as IProcessProvider;
+        IProcessControlService? processControl = viewModel.Services.GetService(typeof(IProcessControlService)) as IProcessControlService;
+        List<CommandAction> actions = new List<CommandAction>
+        {
+            new CommandAction("open-files", "文件浏览", () => viewModel.OpenFolderTab(string.Empty), "打开此电脑与本地驱动器", "file explorer disk 此电脑", "页面"),
+            new CommandAction("open-search", "全局搜索", viewModel.OpenSearchTab, "按名称搜索文件", "search everything 查找", "页面"),
+            new CommandAction("open-disk", "磁盘占用", viewModel.OpenDiskViewTab, "查看目录大小与矩形图", "disk treemap wiztree", "页面"),
+            new CommandAction("open-process", "进程监控", viewModel.OpenProcessMonitorTab, "查看和结束进程", "task manager process 任务管理器", "页面"),
+            new CommandAction("open-startup", "启动项管理", viewModel.OpenStartupManagerTab, "管理开机启动与查看启动耗时", "startup boot 启动", "页面"),
+            new CommandAction("open-network", "网络端点", viewModel.OpenNetworkTab, "查看 TCP/UDP 连接", "network tcp udp 端口", "页面"),
+            new CommandAction("open-tasks", "任务看板", viewModel.OpenTaskBoardTab, "查看文件任务", "task board transfer 复制", "页面"),
+            new CommandAction("open-capture", "截图与录屏", viewModel.OpenCaptureTab, "打开截图工具", "capture screenshot 截图", "动作"),
+            new CommandAction("open-settings", "设置", () => _ = this.ShowSettingsWindowAsync(SettingsWindow.BasicSectionIndex), "打开应用设置", "settings 配置", "动作"),
+            new CommandAction("open-cleanup", "安全清理", this.OpenCleanupCenter, "扫描并可恢复地清理临时文件", "cleanup disk temp garbage 垃圾 清理", "工具")
+        };
+
+        CommandPaletteOptions options = new CommandPaletteOptions
+        {
+            Actions = actions,
+            RunCommand = this.RunCommandFromPalette
+        };
+        if (processProvider != null)
+        {
+            options.ProcessMatcher = CommandPaletteViewModel.CreateProcessMatcher(processProvider);
+            if (processControl != null)
+            {
+                options.TerminateProcessAsync = CommandPaletteViewModel.CreateProcessTerminator(processProvider, processControl);
+            }
+        }
+
+        this.commandPaletteWindow = new CommandPaletteWindow(options);
+        this.commandPaletteWindow.Closed += delegate { this.commandPaletteWindow = null; };
+        this.commandPaletteWindow.ShowFor(this);
+    }
+
+    /// <summary>由命令面板调用系统 Shell 打开文件、目录、URL，或启动程序；参数作为独立参数传递。</summary>
+    private CommandRunResult RunCommandFromPalette(string target, string arguments)
+    {
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return CommandRunResult.Fail("请输入要运行的程序、文件、文件夹或网址");
+        }
+
+        try
+        {
+            System.Diagnostics.ProcessStartInfo startInfo = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = target.Trim(),
+                UseShellExecute = true,
+                WorkingDirectory = this.ViewModel?.SelectedFileTab?.CurrentPath is { Length: > 0 } path
+                    && Directory.Exists(path) ? path : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+            };
+            if (!string.IsNullOrWhiteSpace(arguments))
+            {
+                // ShellExecute 不提供 ArgumentList 的独立转义；仅对可执行文件保留用户输入的参数串，
+                // 文件/文件夹/URL 不拼接参数，避免把不可信路径当成命令开关。
+                bool isExecutable = target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                    || target.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase)
+                    || target.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
+                if (isExecutable)
+                {
+                    startInfo.Arguments = arguments;
+                }
+            }
+            System.Diagnostics.Process.Start(startInfo);
+            UiLogger.Log("命令面板", "运行命令：目标=" + target + " 是否带参数=" + (!string.IsNullOrWhiteSpace(arguments))
+                + " 结果=已交给系统 Shell");
+            return CommandRunResult.Ok();
+        }
+        catch (Exception error)
+        {
+            UiLogger.LogError("命令面板", "运行命令失败：目标=" + target, error);
+            return CommandRunResult.Fail(error.Message);
+        }
+    }
+
     private void OnDiskViewClick(object? sender, RoutedEventArgs e)
     {
         MainWindowViewModel? viewModel = this.ViewModel;
@@ -2480,6 +2601,11 @@ public partial class MainWindow : Window
                 // 设置窗口内「一键清空 / 恢复默认」需要立即生效：重新注册（或卸载）全局热键并立即落盘
                 viewModel.ReloadGlobalHotkeys();
                 viewModel.PersistSettings();
+            },
+            () =>
+            {
+                // 设置窗口内「立即应用」：把主窗口移动到当前所选屏幕，不必重启程序即可验证
+                StartupScreenService.Apply(this, viewModel.Settings);
             });
         await window.ShowDialog(this);
         UiLogger.Log("程序行为", "设置窗口已关闭，开始应用设置");
@@ -2535,6 +2661,66 @@ public partial class MainWindow : Window
         }
         viewModel.OpenProcessMonitorTab();
         UiLogger.Log("程序行为", "点击进程监控按钮：结果=已打开进程监控标签 标签总数=" + viewModel.Tabs.Count);
+    }
+
+    /// <summary>打开性能监控页。</summary>
+    private void OnPerformanceClick(object? sender, RoutedEventArgs e)
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            UiLogger.Log("程序行为", "点击性能监控按钮：主窗口视图模型为空，未打开");
+            return;
+        }
+        viewModel.OpenPerformanceTab();
+    }
+
+    /// <summary>打开网络端点页。</summary>
+    private void OnNetworkConnectionsClick(object? sender, RoutedEventArgs e)
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            UiLogger.Log("程序行为", "点击网络端点按钮：主窗口视图模型为空，未打开");
+            return;
+        }
+        viewModel.OpenNetworkTab();
+    }
+
+    /// <summary>打开服务管理页。</summary>
+    private void OnServicesClick(object? sender, RoutedEventArgs e)
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            UiLogger.Log("程序行为", "点击服务管理按钮：主窗口视图模型为空，未打开");
+            return;
+        }
+        viewModel.OpenServicesTab();
+    }
+
+    /// <summary>打开资源历史页。</summary>
+    private void OnHistoryClick(object? sender, RoutedEventArgs e)
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            UiLogger.Log("程序行为", "点击资源历史按钮：主窗口视图模型为空，未打开");
+            return;
+        }
+        viewModel.OpenHistoryTab();
+    }
+
+    /// <summary>打开监控组件页。</summary>
+    private void OnWidgetsClick(object? sender, RoutedEventArgs e)
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            UiLogger.Log("程序行为", "点击监控组件按钮：主窗口视图模型为空，未打开");
+            return;
+        }
+        viewModel.OpenWidgetsTab();
     }
 
     private void OnInfoPaneClick(object? sender, RoutedEventArgs e)

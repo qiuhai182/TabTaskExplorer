@@ -117,6 +117,15 @@
   .tile .ttick { position:absolute; left:var(--tte-spacing-small); top:var(--tte-spacing-small); }
   .hint { color:var(--tte-text-muted); margin:var(--tte-spacing-medium) 0; }
 
+  /* ===== 新增任务管理器页面骨架（与桌面 WorkspacePagePanel 同构） ===== */
+  .workspacePage { max-width:900px; padding:28px; }
+  .workspacePage h2 { margin:0 0 12px; font-size:24px; font-weight:600; }
+  .workspacePage > p { margin:0; font-size:14px; line-height:1.7; }
+  .workspaceProgress { margin-top:20px; padding:16px; border:1px solid var(--tte-separator); border-radius:6px; background:var(--tte-chrome); }
+  .workspaceProgress b { color:var(--tte-accent); font-weight:600; }
+  .workspaceProgress p { margin:10px 0; line-height:1.7; }
+  .workspaceProgress .hint { display:block; margin-bottom:0; font-size:12px; }
+
   /* ===== 目录 / 文件比对（与桌面 ComparePanel 同构） ===== */
   .cmpBar { display:flex; align-items:center; gap:var(--tte-spacing-medium); padding:4px 0 8px; flex-wrap:wrap; }
   .cmpBar .cmpLbl { font-size:var(--tte-font-size-small); color:var(--tte-text-muted); flex:none; }

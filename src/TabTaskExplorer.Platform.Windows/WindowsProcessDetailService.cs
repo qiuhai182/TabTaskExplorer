@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -29,10 +30,33 @@ public class WindowsProcessDetailService : IProcessDetailService
             using Process process = Process.GetProcessById(processId);
             ProcessDetail detail = new ProcessDetail();
             detail.ProcessId = processId;
+            try { detail.ThreadCount = process.Threads.Count; }
+            catch { detail.ThreadCount = null; }
+            try { detail.HandleCount = process.HandleCount; }
+            catch { detail.HandleCount = null; }
+            try { detail.SessionId = process.SessionId; }
+            catch { detail.SessionId = null; }
+            try
+            {
+                detail.GdiObjectCount = GetGuiResources(process.Handle, 0);
+                detail.UserObjectCount = GetGuiResources(process.Handle, 1);
+            }
+            catch
+            {
+                detail.GdiObjectCount = null;
+                detail.UserObjectCount = null;
+            }
 
             try
             {
                 detail.ExecutablePath = process.MainModule?.FileName ?? string.Empty;
+                if (!string.IsNullOrEmpty(detail.ExecutablePath))
+                {
+                    FileVersionInfo version = FileVersionInfo.GetVersionInfo(detail.ExecutablePath);
+                    detail.Description = version.FileDescription ?? string.Empty;
+                    detail.CompanyName = version.CompanyName ?? string.Empty;
+                    detail.FileVersion = version.FileVersion ?? string.Empty;
+                }
             }
             catch
             {
@@ -88,6 +112,39 @@ public class WindowsProcessDetailService : IProcessDetailService
         {
             // 进程不存在或已被拒绝访问
             return null;
+        }
+    }
+
+    /// <summary>按需读取进程已加载模块；无法访问主模块或部分模块时返回已读取部分和中文说明。</summary>
+    public bool TryGetModules(int processId, out IReadOnlyList<string> modules, out string message)
+    {
+        List<string> paths = new List<string>();
+        try
+        {
+            using Process process = Process.GetProcessById(processId);
+            foreach (ProcessModule module in process.Modules)
+            {
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(module.FileName))
+                    {
+                        paths.Add(module.FileName);
+                    }
+                }
+                catch
+                {
+                    // 单个模块属性读取失败（常见于权限不足），继续读取其余模块。
+                }
+            }
+            modules = paths;
+            message = paths.Count > 0 ? "已读取模块数=" + paths.Count : "未读取到模块，可能是权限不足或进程已退出";
+            return paths.Count > 0;
+        }
+        catch (Exception exception)
+        {
+            modules = paths;
+            message = "读取进程模块失败：" + exception.Message;
+            return false;
         }
     }
 
@@ -290,6 +347,10 @@ public class WindowsProcessDetailService : IProcessDetailService
     /// <summary>查询进程令牌（读取进程所有者使用）。</summary>
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+    /// <summary>读取进程的 GDI（0）或 USER（1）对象计数；无权读取时由调用方按未知处理。</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int GetGuiResources(IntPtr processHandle, uint uiFlags);
 
     /// <summary>关闭内核对象句柄。</summary>
     [DllImport("kernel32.dll", SetLastError = true)]

@@ -88,7 +88,13 @@ function renderSidebar() {
     + '<div class="navitem" onclick="clickBtn(null,\'opencompare\')"><span class="ico">' + uiIcon('compare', 15, '#2F6FD0') + '</span>文件比对</div>'
     + '<div class="navitem" onclick="clickBtn(null,\'opendisk\')"><span class="ico">' + uiIcon('donut', 15, '#E8A317') + '</span>磁盘视图</div>'
     + '<div class="navitem" onclick="clickBtn(null,\'openprocess\')"><span class="ico">' + uiIcon('activity', 15, '#E8A317') + '</span>进程监控</div>'
+    + '<div class="navitem" onclick="clickBtn(null,\'openperformance\')"><span class="ico">' + uiIcon('activity', 15, '#2F6FD0') + '</span>性能监控</div>'
+    + '<div class="navitem" onclick="clickBtn(null,\'opennetwork\')"><span class="ico">' + uiIcon('globe', 15, '#2F6FD0') + '</span>网络端点</div>'
+    + '<div class="navitem" onclick="clickBtn(null,\'openservices\')"><span class="ico">' + uiIcon('sliders', 15, '#2F6FD0') + '</span>服务管理</div>'
+    + '<div class="navitem" onclick="clickBtn(null,\'openhistory\')"><span class="ico">' + uiIcon('clock', 15, '#2F6FD0') + '</span>资源历史</div>'
+    + '<div class="navitem" onclick="clickBtn(null,\'openwidgets\')"><span class="ico">' + uiIcon('monitor', 15, '#2F6FD0') + '</span>监控组件</div>'
     + '<div class="navitem" onclick="clickBtn(null,\'openstartup\')"><span class="ico">' + uiIcon('power', 15, '#E8A317') + '</span>启动项管理</div>'
+    + '<div class="navitem" onclick="openCleanupScan()"><span class="ico">' + uiIcon('board', 15, '#2F6FD0') + '</span>安全清理（只读）</div>'
     + '<div class="navitem" title="该功能仅桌面端可用" style="opacity:.45;cursor:not-allowed" onclick="desktopOnly(\'右键管理\')"><span class="ico">' + uiIcon('sliders', 15, '#8A8F99') + '</span>右键管理</div>'
     + '<div class="navitem" onclick="openCapture()"><span class="ico">' + uiIcon('camera', 15, '#E8A317') + '</span>截图与录屏</div>'
     + '<div class="navitem" onclick="clickBtn(null,\'openboard\')"><span class="ico">' + uiIcon('board', 15, '#E8A317') + '</span>任务看板</div>';
@@ -298,10 +304,15 @@ function renderContent(tab) {
     + '|' + JSON.stringify(Array.from(checked)) + '|' + tab.todo + '|' + tab.inProgress + '|' + tab.done
     + '|' + JSON.stringify(tab.connections) + '|' + tab.selectedConnectionId + '|' + tab.summaryText
     + '|' + tab.resourceText + '|' + JSON.stringify(tab.processRows)
-    + '|' + tab.detailText + '|' + tab.affinityInput + '|' + tab.priorityIndex
+    + '|' + tab.detailText + '|' + tab.leakText + '|' + tab.ignoredLeakCount
+    + '|' + tab.processColumnOrder + '|' + tab.processHiddenColumns + '|' + tab.processColumnLayoutVersion
+    + '|' + tab.affinityInput + '|' + tab.priorityIndex
     + '|' + tab.detailSupported + '|' + tab.trendVersion
+    + '|' + tab.processSearchText + '|' + tab.processHideSystem + '|' + tab.processViewMode + '|' + tab.processCheckedCount
+    + '|' + tab.networkPortQuery + '|' + tab.networkStateFilter + '|' + tab.networkProtocolFilter
+    + '|' + tab.networkHideUnowned + '|' + tab.networkGroupByApplication + '|' + JSON.stringify(tab.networkRows)
     + '|' + JSON.stringify(tab.startupRows) + '|' + JSON.stringify(tab.customStartupRows)
-    + '|' + tab.startupEnvironmentText + '|' + tab.summaryText
+    + '|' + tab.startupEnvironmentText + '|' + tab.startupImpactStatusText + '|' + tab.summaryText
     + '|' + tab.sortField + '|' + tab.sortAscending
     + '|' + JSON.stringify(tab.compareRows) + '|' + tab.compareMode + '|' + tab.leftPathInput + '|' + tab.rightPathInput
     + '|' + tab.compareShowOnlyDifferences + '|' + tab.compareIncludeSubDirectories + '|' + tab.compareFileContent
@@ -324,6 +335,8 @@ function renderContent(tab) {
     html = renderProcess(tab);
   } else if (tab.tabType === 'startup') {
     html = renderStartup(tab);
+  } else if (tab.tabType === 'network') {
+    html = renderNetworkEndpoints(tab);
   } else if (tab.tabType === 'compare') {
     html = renderCompare(tab);
   } else {

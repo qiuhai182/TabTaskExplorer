@@ -1,5 +1,57 @@
 // TabTaskExplorer 网页端交互模块：选择、右键菜单、地址栏、批量改名、编码转换与只读/可写编辑器。
 
+// ======== 安全清理（网页端仅扫描，不提供清理、恢复或清空） ========
+let cleanupScanBusy = false;
+let cleanupScanData = null;
+
+function openCleanupScan() {
+  let mask = document.getElementById('cleanupScanModal');
+  if (!mask) {
+    mask = document.createElement('div');
+    mask.id = 'cleanupScanModal';
+    mask.className = 'modal';
+    mask.innerHTML = '<div class="panel small" role="dialog" aria-modal="true" aria-label="安全清理只读扫描">'
+      + '<div class="panelHead"><div class="panelTitle">安全清理（只读扫描）</div>'
+      + '<span class="btn" onclick="closeCleanupScan()">关闭</span></div>'
+      + '<div id="cleanupScanBody" class="batchList"></div>'
+      + '<div class="panelFoot"><span id="cleanupScanButton" class="btn" onclick="runCleanupScan()">开始只读扫描</span>'
+      + '<span class="hint" style="margin:0">网页端仅扫描，清理/恢复请在桌面端操作。</span></div>'
+      + '</div>';
+    document.body.appendChild(mask);
+  }
+  renderCleanupScan();
+}
+
+function closeCleanupScan() {
+  const mask = document.getElementById('cleanupScanModal');
+  if (mask) { mask.remove(); }
+}
+
+async function runCleanupScan() {
+  if (cleanupScanBusy) { return; }
+  cleanupScanBusy = true;
+  renderCleanupScan();
+  try {
+    // 明确不带 arg/请求体/路径参数；权限由现有会话、CSRF、来源白名单和审计链校验。
+    const response = await apiFetch(url('/api/action', { a: 'cleanupscan' }), { method: 'POST' });
+    const text = await response.text();
+    if (!response.ok) {
+      cleanupScanData = { action: 'cleanupscan', status: 'failed', statusText: text || ('扫描请求失败，状态码=' + response.status), readOnly: true };
+    } else {
+      try {
+        cleanupScanData = JSON.parse(text);
+      } catch (error) {
+        cleanupScanData = { action: 'cleanupscan', status: 'failed', statusText: '服务返回的扫描结果无法解析', readOnly: true };
+      }
+    }
+  } catch (error) {
+    cleanupScanData = { action: 'cleanupscan', status: 'failed', statusText: '网页端服务连接中断，扫描结果未完成；请稍后重试', readOnly: true };
+  } finally {
+    cleanupScanBusy = false;
+    renderCleanupScan();
+  }
+}
+
 // ======== 选择、右键菜单与行操作 ========
 
 function checkedPaths() {
@@ -78,6 +130,7 @@ function openTarget(row) {
 
 function onContentClick(event) {
   if (event.target.matches('input[type=checkbox]')) { return; }
+  if (currentTab && currentTab.tabType === 'process') { return; }
   const rowElement = event.target.closest('[data-i]');
   if (!rowElement || !currentRows.length) { return; }
   if (currentTab.tabType === 'disk') { focusIndex = Number(rowElement.getAttribute('data-i')); applyFocusHighlight(); return; }
@@ -86,6 +139,7 @@ function onContentClick(event) {
 
 function onContentDoubleClick(event) {
   if (event.target.matches('input[type=checkbox]')) { return; }
+  if (currentTab && currentTab.tabType === 'process') { return; }
   // 磁盘视图：单击已切换展开或收起，双击不再重复切换（与桌面端单击行为一致）
   if (currentTab && currentTab.tabType === 'disk') { return; }
   const rowElement = event.target.closest('[data-i]');
@@ -541,6 +595,16 @@ function suppressResizeClick(event) {
 
 function onContentContextMenu(event) {
   if (!currentTab) { return; }
+  if (currentTab.tabType === 'process') {
+    const rowElement = event.target.closest('[data-i]');
+    if (!rowElement) { return; }
+    const rowIndex = Number(rowElement.getAttribute('data-i'));
+    const row = (currentTab.processRows || [])[rowIndex];
+    if (!row || row.isGroup) { return; }
+    event.preventDefault();
+    showProcessContextMenu(event);
+    return;
+  }
   if (currentTab.tabType !== 'file' && currentTab.tabType !== 'search' && currentTab.tabType !== 'disk') { return; }
   const rowElement = event.target.closest('[data-i]');
   const row = (rowElement && currentRows.length) ? (currentRows[Number(rowElement.getAttribute('data-i'))] || null) : null;
@@ -554,6 +618,30 @@ function onContentContextMenu(event) {
   }
   event.preventDefault();
   showContextMenu(event, row, event.shiftKey);
+}
+
+function showProcessContextMenu(event) {
+  ctxMenuToken++;
+  const token = ctxMenuToken;
+  ctxMenuState = { row: null, background: false, tabType: 'process', targetPaths: [], folder: '', shift: false, token: token, focus: null };
+  ctx.innerHTML = '';
+  ctx.classList.remove('hidden');
+  const head = document.createElement('div');
+  head.className = 'ctxHead';
+  head.textContent = '复制选中或勾选的进程';
+  ctx.appendChild(head);
+  const items = [
+    { title: '复制详情', action: 'processcopy', arg: 'Details,Name', enabled: true },
+    { title: '复制名称', action: 'processcopy', arg: 'Name,Name', enabled: true },
+    { title: '复制映像名', action: 'processcopy', arg: 'ImageName,Name', enabled: true },
+    { title: '复制进程编号', action: 'processcopy', arg: 'ProcessId,Name', enabled: true },
+    { title: '复制可执行文件路径', action: 'processcopy', arg: 'ExecutablePath,Name', enabled: true },
+    { title: '复制启动命令行', action: 'processcopy', arg: 'CommandLine,Name', enabled: true },
+    { title: '复制当前列', action: 'processcopy', arg: 'CurrentColumn,Name', enabled: true }
+  ];
+  appendContextItems(ctx, items);
+  positionRootContextMenu(ctx, event.clientX, event.clientY, false);
+  focusFirstContextItem();
 }
 
 function showContextMenu(event, row, shiftKey) {
@@ -944,6 +1032,11 @@ function runOwnContextAction(action, arg, state) {
   const paths = state.targetPaths || [];
   const isDisk = state.tabType === 'disk';
   const row = state.row;
+  if (action === 'processcopy') {
+    const parts = String(arg || 'Details,Name').split(',');
+    processCopy(parts[0] || 'Details', parts[1] || 'Name');
+    return;
+  }
   if (action === 'open') {
     if (row) { openTarget(row); }
     return;

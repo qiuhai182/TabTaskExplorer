@@ -221,6 +221,9 @@ public static class ThumbnailService
     private static bool GenerateImage(string fullPath, int tier, string outputPath)
     {
         using FileStream input = File.OpenRead(fullPath);
+        ImageOrientationTransform orientation = ImageDisplayOrientation.ReadStream(input);
+        input.Position = 0;
+
         using Bitmap probe = new Bitmap(input);
         int width = probe.PixelSize.Width;
         int height = probe.PixelSize.Height;
@@ -228,19 +231,56 @@ public static class ThumbnailService
         {
             return false;
         }
-        int maxSide = Math.Max(width, height);
-        if (maxSide <= tier)
+
+        Bitmap source = probe;
+        Bitmap? scaled = null;
+        Bitmap? normalized = null;
+        try
         {
-            using FileStream direct = File.Create(outputPath);
-            probe.Save(direct);
-            return true;
+            int maxSide = Math.Max(width, height);
+            if (maxSide > tier)
+            {
+                int targetWidth = Math.Max(1, (int)Math.Round(width * ((double)tier / maxSide)));
+                input.Position = 0;
+                scaled = Bitmap.DecodeToWidth(input, targetWidth, BitmapInterpolationMode.HighQuality);
+                source = scaled;
+            }
+
+            using FileStream output = File.Create(outputPath);
+            if (ImageDisplayOrientation.IsIdentity(orientation))
+            {
+                // 普通图片、缺失 / 损坏 EXIF 和不支持的 TIFF 都保持原有直接保存路径。
+                source.Save(output, PngBitmapEncoderOptions.Default);
+                return true;
+            }
+
+            // 缓存 PNG 不再携带 EXIF，必须在生成阶段把方向写入像素。
+            try
+            {
+                normalized = ImageDisplayOrientation.NormalizePixels(source, orientation);
+                normalized.Save(output, PngBitmapEncoderOptions.Default);
+                return true;
+            }
+            catch (Exception orientationError) when (orientationError is NotSupportedException
+                or InvalidOperationException or ArgumentException or OverflowException)
+            {
+                // 特殊像素格式或不可直接读取的位图保留旧行为：至少生成原方向缩略图，
+                // 不让 EXIF 适配导致整个图片缩略图失败。
+                UiLogger.Log("缩略图", "EXIF 像素归一化降级：文件=" + fullPath
+                    + " 方向=" + orientation.RotationDegrees + " 原因=" + orientationError.Message);
+                // normalized.Save 可能已写入部分 PNG；复用仍打开的文件流时先清空，
+                // 避免在 Windows 上删除被占用文件或留下拼接数据。
+                output.Position = 0;
+                output.SetLength(0);
+                source.Save(output, PngBitmapEncoderOptions.Default);
+                return true;
+            }
         }
-        int targetWidth = Math.Max(1, (int)Math.Round(width * ((double)tier / maxSide)));
-        input.Position = 0;
-        using Bitmap scaled = Bitmap.DecodeToWidth(input, targetWidth, BitmapInterpolationMode.HighQuality);
-        using FileStream output = File.Create(outputPath);
-        scaled.Save(output);
-        return true;
+        finally
+        {
+            normalized?.Dispose();
+            scaled?.Dispose();
+        }
     }
 
     /// <summary>视频首帧：调用 FFmpeg 输出指定宽度的 PNG；未找到 FFmpeg 时返回失败。</summary>
@@ -388,7 +428,12 @@ public static class ThumbnailService
 
     private static string BuildKey(string fullPath, long length, long modifiedTicks, int tier)
     {
-        string raw = fullPath + "|" + length + "|" + modifiedTicks + "|" + tier;
+        // 图片缓存第二版写入 EXIF 归一化后的像素，避免升级后继续命中旧的方向错误 PNG；
+        // 视频 / 字体 / PDF 的生成逻辑未变，不强制重新生成。
+        string cacheRevision = IsImageExtension(Path.GetExtension(fullPath).ToLowerInvariant())
+            ? "image-exif-v2"
+            : "original";
+        string raw = fullPath + "|" + length + "|" + modifiedTicks + "|" + tier + "|" + cacheRevision;
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
         return Convert.ToHexString(hash).Substring(0, 24).ToLowerInvariant() + "-" + tier;
     }

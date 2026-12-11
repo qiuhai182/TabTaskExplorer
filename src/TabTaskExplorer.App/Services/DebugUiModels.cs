@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using TabTaskExplorer.App.Services.Tasks;
+using TabTaskExplorer.Kernel.Services;
 
 namespace TabTaskExplorer.App.Services;
 
@@ -313,6 +314,12 @@ public class DebugTabState
     /// <summary>进程监控：选中进程的详情文本（可执行文件、命令行、启动时间等，其余标签为空）。</summary>
     public string DetailText { get; set; } = string.Empty;
 
+    /// <summary>进程监控：持续增长且尚未忽略的资源泄漏提示。</summary>
+    public string LeakText { get; set; } = string.Empty;
+
+    /// <summary>已忽略的泄漏规则数量。</summary>
+    public int IgnoredLeakCount { get; set; }
+
     /// <summary>进程监控：CPU 亲和性输入框内容（如"0,1,2"，其余标签为空）。</summary>
     public string AffinityInput { get; set; } = string.Empty;
 
@@ -321,6 +328,45 @@ public class DebugTabState
 
     /// <summary>进程监控：优先级与亲和性调节是否可用（Windows 平台为真，其余平台为假并整体灰化）。</summary>
     public bool DetailSupported { get; set; }
+
+    /// <summary>进程搜索文本。</summary>
+    public string ProcessSearchText { get; set; } = string.Empty;
+
+    /// <summary>是否隐藏 Windows 系统进程。</summary>
+    public bool ProcessHideSystem { get; set; }
+
+    /// <summary>进程视图模式：Applications / Tree / List。</summary>
+    public string ProcessViewMode { get; set; } = "Tree";
+
+    /// <summary>进程列显示顺序（逗号分隔）。</summary>
+    public string ProcessColumnOrder { get; set; } = ProcessTableColumns.DefaultOrderText;
+
+    /// <summary>隐藏的进程列（逗号分隔）。</summary>
+    public string ProcessHiddenColumns { get; set; } = string.Empty;
+
+    /// <summary>列布局变化版本，确保网页立即重绘。</summary>
+    public int ProcessColumnLayoutVersion { get; set; }
+
+    /// <summary>已勾选进程数。</summary>
+    public int ProcessCheckedCount { get; set; }
+
+    /// <summary>网络端点：端口搜索文本。</summary>
+    public string NetworkPortQuery { get; set; } = string.Empty;
+
+    /// <summary>网络端点：状态筛选枚举值。</summary>
+    public int NetworkStateFilter { get; set; }
+
+    /// <summary>网络端点：协议筛选枚举值。</summary>
+    public int NetworkProtocolFilter { get; set; }
+
+    /// <summary>网络端点：是否隐藏无归属记录。</summary>
+    public bool NetworkHideUnowned { get; set; }
+
+    /// <summary>网络端点：是否按应用分组。</summary>
+    public bool NetworkGroupByApplication { get; set; }
+
+    /// <summary>网络端点当前可见行。</summary>
+    public List<DebugNetworkRow> NetworkRows { get; } = new List<DebugNetworkRow>();
 
     /// <summary>进程监控：系统处理器占用走势图（最近 60 次采样，0 到 100，其余标签为空）。</summary>
     public List<double> SystemCpuTrend { get; } = new List<double>();
@@ -402,6 +448,9 @@ public class DebugTabState
 
     /// <summary>启动项管理：平台能力、本次开机标识与自动拉起说明。</summary>
     public string StartupEnvironmentText { get; set; } = string.Empty;
+
+    /// <summary>启动影响的页级读取状态；系统启动项为空时也能显示权限、无事件或不支持原因。</summary>
+    public string StartupImpactStatusText { get; set; } = string.Empty;
 }
 
 /// <summary>文件列表列配置：网页端读写，桌面端应用后共享同一份 AppSettings。</summary>
@@ -492,6 +541,12 @@ public class DebugStartupRow
 
     /// <summary>是否为本程序自身的开机自启项（网页端据此在提示中强调会影响「开机启动」设置）。</summary>
     public bool IsSelfAutoStart { get; set; }
+
+    /// <summary>只读启动影响摘要；无事件、无权限或平台不支持时也是真实原因，不是 0。</summary>
+    public string ImpactText { get; set; } = string.Empty;
+
+    /// <summary>只读启动影响详情（事件时间、耗时、匹配依据或多个候选）。</summary>
+    public string ImpactDetail { get; set; } = string.Empty;
 }
 
 /// <summary>自定义启动项镜像行。</summary>
@@ -653,8 +708,69 @@ public class DebugProcessRow
     /// <summary>进程命令行的显示文字（读取不到时为"—"）。</summary>
     public string CommandLineText { get; set; } = "—";
 
+    /// <summary>是否为应用组标题。</summary>
+    public bool IsGroup { get; set; }
+
+    /// <summary>应用组稳定键。</summary>
+    public string GroupKey { get; set; } = string.Empty;
+
+    /// <summary>是否允许展开或折叠。</summary>
+    public bool CanExpand { get; set; }
+
+    /// <summary>当前是否展开。</summary>
+    public bool IsExpanded { get; set; }
+
+    /// <summary>包含箭头的显示名称。</summary>
+    public string DisplayNameText { get; set; } = string.Empty;
+
+    /// <summary>应用组附加汇总。</summary>
+    public string GroupSummaryText { get; set; } = string.Empty;
+
     /// <summary>是否被选中（与桌面单击选中同步）。</summary>
     public bool IsSelected { get; set; }
+
+    /// <summary>是否勾选用于批量操作。</summary>
+    public bool IsChecked { get; set; }
+
+    /// <summary>文件描述或应用显示名。</summary>
+    public string Description { get; set; } = string.Empty;
+
+    /// <summary>可执行文件路径。</summary>
+    public string ExecutablePath { get; set; } = string.Empty;
+}
+
+/// <summary>网络端点网页镜像行。</summary>
+public class DebugNetworkRow
+{
+    /// <summary>稳定键。</summary>
+    public string Key { get; set; } = string.Empty;
+
+    /// <summary>是否为应用分组标题。</summary>
+    public bool IsGroup { get; set; }
+
+    /// <summary>进程或分组名称。</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>协议。</summary>
+    public string Protocol { get; set; } = string.Empty;
+
+    /// <summary>本地地址端口。</summary>
+    public string Local { get; set; } = string.Empty;
+
+    /// <summary>远程地址端口。</summary>
+    public string Remote { get; set; } = string.Empty;
+
+    /// <summary>连接状态。</summary>
+    public string StateText { get; set; } = string.Empty;
+
+    /// <summary>所属进程编号。</summary>
+    public int ProcessId { get; set; }
+
+    /// <summary>分组内端点数。</summary>
+    public int Count { get; set; }
+
+    /// <summary>是否允许断开。</summary>
+    public bool CanDisconnect { get; set; }
 }
 
 /// <summary>比对镜像行：目录模式的状态行与文件模式的对齐行共用同一结构。</summary>

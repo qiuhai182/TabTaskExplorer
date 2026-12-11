@@ -1,0 +1,203 @@
+﻿<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TabTaskExplorer.App.Views.CleanupCenterWindow"
+        Title="TabTaskExplorer 安全清理中心"
+        Width="1280" Height="820" MinWidth="980" MinHeight="640"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="14,12">
+    <Border Grid.Row="0" Background="#22D69F00" BorderBrush="#66D69F00" BorderThickness="1"
+            CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
+      <TextBlock TextWrapping="Wrap" FontSize="12"
+                 Text="默认只扫描，不删除任何文件。清理会把文件移入本程序隔离区并校验 SHA-256；30 天内可恢复。只有你明确确认后才会永久清空选中或已到期的隔离记录。不清理系统目录、文档、桌面、下载或源码项目。" />
+    </Border>
+
+    <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
+      <Button Content="开始扫描" Click="OnScanClick" IsEnabled="{Binding CanStart}"
+              Margin="0,0,8,6" MinWidth="92" />
+      <Button Content="全选安全项" Click="OnSelectSafeClick" Margin="0,0,8,6" />
+      <Button Content="全部不选" Click="OnSelectNoneClick" Margin="0,0,8,6" />
+      <Button Content="清理选中（移入隔离区）" Click="OnCleanSelectedClick"
+              IsEnabled="{Binding CanExecuteActions}" Margin="0,0,8,6" />
+      <Button Content="取消当前任务" Click="OnCancelClick" IsEnabled="{Binding CanCancel}"
+              Margin="0,0,8,6" />
+      <Button Content="刷新隔离索引" Click="OnRefreshRecordsClick" IsEnabled="{Binding CanStart}"
+              Margin="0,0,8,6" />
+    </WrapPanel>
+
+    <WrapPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,8">
+      <Button Content="恢复选中" Click="OnRestoreSelectedClick"
+              IsEnabled="{Binding CanExecuteActions}" Margin="0,0,8,4" MinWidth="92" />
+      <Button Content="清空选中（二次确认）" Click="OnPurgeSelectedClick"
+              IsEnabled="{Binding CanExecuteActions}" Margin="0,0,8,4" />
+      <Button Content="清空全部已到期（二次确认）" Click="OnPurgeExpiredClick"
+              IsEnabled="{Binding CanExecuteActions}" Margin="0,0,8,4" />
+      <TextBlock Text="{Binding SelectionSummary}" VerticalAlignment="Center" Opacity="0.8"
+                 TextWrapping="Wrap" Margin="8,0,0,4" />
+    </WrapPanel>
+
+    <TabControl Grid.Row="3">
+      <TabItem Header="可清理文件（按规则分组）">
+        <Grid RowDefinitions="Auto,*">
+          <TextBlock Grid.Row="0" Text="{Binding ScanSummary}" TextWrapping="Wrap"
+                     Margin="4,6,4,8" Opacity="0.85" />
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Groups}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Expander Header="{Binding Header}" IsExpanded="True" Margin="2,2,8,8">
+                    <Border BorderBrush="#33888888" BorderThickness="0,1,0,0">
+                      <Grid RowDefinitions="Auto,*">
+                        <Grid Grid.Row="0" ColumnDefinitions="46,*,190,100,130,190"
+                              Margin="4,6,4,3" Opacity="0.65">
+                          <TextBlock Grid.Column="0" Text="选择" />
+                          <TextBlock Grid.Column="1" Text="原路径" />
+                          <TextBlock Grid.Column="2" Text="风险 / 建议" />
+                          <TextBlock Grid.Column="3" Text="大小" />
+                          <TextBlock Grid.Column="4" Text="最后修改" />
+                          <TextBlock Grid.Column="5" Text="处理方式" />
+                        </Grid>
+                        <ItemsControl Grid.Row="1" ItemsSource="{Binding Items}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <Grid ColumnDefinitions="46,*,190,100,130,190"
+                                    Margin="4,3" ColumnSpacing="6">
+                                <CheckBox Grid.Column="0" IsChecked="{Binding Selected, Mode=TwoWay}"
+                                          IsEnabled="{Binding IsEligible}" Click="OnCleanupSelectionChanged"
+                                          VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding FullPath}"
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                           ToolTip.Tip="{Binding FullPath}" />
+                                <StackPanel Grid.Column="2" Orientation="Vertical">
+                                  <TextBlock Text="{Binding RiskText}" />
+                                  <TextBlock Text="{Binding IsRecommended, StringFormat='建议清理：{0}'}"
+                                             Opacity="0.7" FontSize="11" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="3" Text="{Binding SizeText}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="4" Text="{Binding ModifiedText}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="5" Text="{Binding DeleteMethod}"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                              </Grid>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </Grid>
+                    </Border>
+                  </Expander>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="隔离与恢复">
+        <Grid RowDefinitions="Auto,Auto,*">
+          <TextBlock Grid.Row="0" Text="{Binding QuarantineSummary}" TextWrapping="Wrap"
+                     Margin="4,6" Opacity="0.85" />
+          <Border Grid.Row="1" Background="#22FF6B6B" BorderBrush="#66FF6B6B"
+                  BorderThickness="1" CornerRadius="5" Padding="8" Margin="3,0,8,8"
+                  IsVisible="{Binding HasIndexWarning}">
+            <TextBlock Text="{Binding IndexWarning}" TextWrapping="Wrap" />
+          </Border>
+          <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Records}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Grid ColumnDefinitions="46,*,110,140,150,*" Margin="4,5"
+                        ColumnSpacing="6">
+                    <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                              Click="OnRecordSelectionChanged" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1">
+                      <TextBlock Text="{Binding OriginalPath}" TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding OriginalPath}" />
+                      <TextBlock Text="{Binding QuarantinePath}" Opacity="0.55" FontSize="11"
+                                 TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding QuarantinePath}" />
+                      <TextBlock Text="{Binding ErrorMessage}" Foreground="#FFFF9B9B"
+                                 TextWrapping="Wrap" FontSize="11"
+                                 IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Text="{Binding SizeText}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{Binding QuarantinedAtText}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="{Binding StatusText}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="5" Text="{Binding Sha256}" Opacity="0.55" FontSize="11"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                               ToolTip.Tip="{Binding Sha256}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="排除原因 / 扫描消息">
+        <Grid RowDefinitions="*,Auto">
+          <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding ExcludedItems}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Grid ColumnDefinitions="210,*,100" Margin="4,4" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0" Text="{Binding RuleName}" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Grid.Column="1">
+                      <TextBlock Text="{Binding FullPath}" TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding FullPath}" />
+                      <TextBlock Text="{Binding ExclusionReason}" Foreground="#FFFFB454"
+                                 TextWrapping="Wrap" FontSize="11" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Text="{Binding SizeText}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <Expander Grid.Row="1" Header="扫描错误与审计消息" Margin="2,8,8,2">
+            <ItemsControl ItemsSource="{Binding ScanMessages}" MaxHeight="180">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="3,2" Opacity="0.8" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Expander>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="本次执行结果">
+        <Grid RowDefinitions="Auto,*">
+          <ItemsControl Grid.Row="0" ItemsSource="{Binding ResultMessages}" MaxHeight="150"
+                        Margin="4,6">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="2,2" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Results}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Margin="4,4">
+                    <TextBlock Text="{Binding OriginalPath}" TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding OriginalPath}" />
+                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Opacity="0.8" FontSize="12" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+    </TabControl>
+
+    <Grid Grid.Row="4" RowDefinitions="Auto,Auto,Auto" Margin="2,10,2,0">
+      <ProgressBar Grid.Row="0" Minimum="0" Maximum="{Binding ProgressMaximum}"
+                   Value="{Binding ProgressValue}" IsIndeterminate="{Binding IsProgressIndeterminate}"
+                   Height="5" Margin="0,0,0,6" />
+      <TextBlock Grid.Row="1" Text="{Binding ProgressText}" TextWrapping="Wrap" Opacity="0.75" />
+      <TextBlock Grid.Row="2" Text="{Binding StatusText}" TextWrapping="Wrap" FontWeight="SemiBold"
+                 Margin="0,4,0,0" />
+    </Grid>
+  </Grid>
+</Window>

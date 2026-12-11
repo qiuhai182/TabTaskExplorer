@@ -1,0 +1,553 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="12.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{7A0E4B9C-6D41-4E8F-9B2A-1C3D5E7F9A02}</ProjectGuid>
+    <Keyword>MakeFileProj</Keyword>
+    <RootNamespace>TabTaskExplorer</RootNamespace>
+    <ProjectName>TabTaskExplorer</ProjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v120</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v120</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v120</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v120</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <NMakeBuildCommandLine>call "$(ProjectDir)tools\build_wrapper.cmd" "$(Configuration)" build</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>call "$(ProjectDir)tools\build_wrapper.cmd" "$(Configuration)" rebuild</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>call "$(ProjectDir)tools\build_wrapper.cmd" "$(Configuration)" clean</NMakeCleanCommandLine>
+    <NMakeOutput>$(ProjectDir)src\TabTaskExplorer.App\bin\$(Configuration)\net10.0\TabTaskExplorer.exe</NMakeOutput>
+    <LocalDebuggerCommand>$(NMakeOutput)</LocalDebuggerCommand>
+    <LocalDebuggerWorkingDirectory>$(ProjectDir)src\TabTaskExplorer.App\bin\$(Configuration)\net10.0\</LocalDebuggerWorkingDirectory>
+    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+  </PropertyGroup>
+  <ItemDefinitionGroup />
+  <ItemGroup>
+    <None Include="src\TabTaskExplorer.App\App.axaml" />
+    <None Include="src\TabTaskExplorer.App\App.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\app.manifest" />
+    <None Include="src\TabTaskExplorer.App\Assets\app.ico" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\bookmark_logo.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_close.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_default.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_max.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_min.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_recovery.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_restore.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_setting.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_Switch_Theme.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_tab_add.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_tab_close.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_toolbox.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_view_tab.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\logo.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX\separate.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\bookmark_logo.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_close.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_default.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_max.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_min.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_recovery.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_restore.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_setting.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_Switch_Theme.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_tab_add.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_tab_close.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_toolbox.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\logo.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\separate.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\web\actions.js" />
+    <None Include="src\TabTaskExplorer.App\Assets\web\app.css" />
+    <None Include="src\TabTaskExplorer.App\Assets\web\boot.js" />
+    <None Include="src\TabTaskExplorer.App\Assets\web\core.js" />
+    <None Include="src\TabTaskExplorer.App\Assets\web\ide.js" />
+    <None Include="src\TabTaskExplorer.App\Assets\web\index.html" />
+    <None Include="src\TabTaskExplorer.App\Assets\web\panels.js" />
+    <None Include="src\TabTaskExplorer.App\Assets\web\tokens.css" />
+    <None Include="src\TabTaskExplorer.App\Assets\web\views.js" />
+    <None Include="src\TabTaskExplorer.App\CompositionRoot.cs" />
+    <None Include="src\TabTaskExplorer.App\Program.cs" />
+    <None Include="src\TabTaskExplorer.App\Properties\AssemblyInfo.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\AppSettingsStore.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\AutoStartManager.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\AvaloniaSystemClipboardService.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Capture\AnnotationCanvas.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Capture\AnnotationModel.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Capture\AnnotationRenderer.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Capture\BarcodeDetectionService.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Capture\CaptureCoordinator.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Capture\CapturePaths.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Capture\ColorMagnifierControl.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Capture\FailureToastWindow.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Capture\PinWindowManager.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Capture\RegionSelectionSession.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\ColumnResize.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\CompositeRemoteSessionFactory.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\ContextMenuSingleton.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\CustomStartupService.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\DebugUiModels.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\DefaultFileManagerManager.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\DiagnosticsBundle.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\DiskScanService.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\EditorFileAccess.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\FileDropPolicy.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\FileIconCatalog.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\FilePreviewClassifier.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\HotkeySetting.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\ImageDisplayOrientation.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\LogFileTailReader.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\LogSanitizer.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Media\NullMediaPlaybackEngine.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Media\VlcPlaybackEngine.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\ProcessColumnLayout.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\ProcessSampleService.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\ProcessWindowPicker.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\RemoteCredentialCheck.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\RemoteFailureText.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\ShortcutActionCatalog.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\SingleInstanceService.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\StartupScreenService.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\SystemMenuUiBuilder.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\TabContract.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Tasks\FileTaskCenter.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Tasks\FileTaskModels.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Tasks\LocalFileTaskExecutor.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Tasks\RemoteTaskAdapter.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\ThumbnailService.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\UiLogger.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\UiWatchdog.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\WebAccessControl.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\WebContextMenu.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\WebEventHub.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\WebPageHtml.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\WebSecurity.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\WebServiceHost.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\WebStaticAssets.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\WebWorkspace.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\WindowHostStyler.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\WindowRegistry.cs" />
+    <None Include="src\TabTaskExplorer.App\TabTaskExplorer.App.csproj" />
+    <None Include="src\TabTaskExplorer.App\Themes\Tokens.axaml" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\CaptureTabViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\CleanupCenterViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\CommandPaletteViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\CompareRowModels.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\CompareTabViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\ConnectionManagerViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\DiskViewPanelViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\EditorTabViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\FileTabViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\FileTreeItemViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\IdeEditorTabViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\IdeShellViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\MainWindowViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\MediaPlaylistViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\MediaTabViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\NetworkEndpointPanelViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\ProcessPanelViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\RemoteTransferPanelViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\SearchTabViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\StartupManagerViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\TaskBoardViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\TerminalTabViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\WorkspacePageViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\BarcodeResultWindow.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\BarcodeResultWindow.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\BatchRenameDialog.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\BatchRenameDialog.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\CaptureEditorWindow.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\CaptureEditorWindow.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\CapturePanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\CapturePanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\CleanupCenterWindow.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\CleanupCenterWindow.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\CommandPaletteWindow.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\CommandPaletteWindow.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\ComparePanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\ComparePanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\ConnectionPanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\ConnectionPanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\DiskTreemapControl.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\DiskViewPanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\DiskViewPanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\EditorPanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\EditorPanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\EncodeConvertDialog.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\EncodeConvertDialog.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\FileListPanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\FileListPanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\FileTypeIcon.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\IdeShellView.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\IdeShellView.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\ImageViewerControl.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\ImageViewerControl.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\InputDialog.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\InputDialog.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\LogoMark.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\LogViewerWindow.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\LogViewerWindow.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\MainWindow.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\MainWindow.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\MediaPanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\MediaPanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\MediaSurfaceHost.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\MessageDialog.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\MessageDialog.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\NetworkEndpointPanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\NetworkEndpointPanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\OcrResultWindow.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\OcrResultWindow.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\PinnedImageWindow.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\PinnedImageWindow.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\ProcessPanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\ProcessPanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\ProcessTrendChart.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\QuickLookWindow.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\RegionSelectionWindow.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\RegionSelectionWindow.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\RemoteTransferPanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\RemoteTransferPanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\ScreenColorPickerWindow.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\ScreenColorPickerWindow.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\SearchPanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\SearchPanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\SettingsWindow.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\SettingsWindow.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\StartupPanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\StartupPanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\TaskBoardPanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\TaskBoardPanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\TaskCenterWindow.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\TerminalPanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\TerminalPanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\ThumbnailView.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\VectorIcon.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\VectorIconPaths.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\WorkspacePagePanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\WorkspacePagePanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IArchivePathAccess.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IArchiveService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IClipboardImageWriter.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IConnectionStore.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IConnectivityTester.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IDiskUsageProvider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IFileContentAccess.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IFileSearchService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IFileSystemProvider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IForegroundWindowService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\INetworkEndpointProvider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IProcessControlService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IProcessDetailService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IProcessDiagnosticService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IProcessProvider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IProcessWindowService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IRemoteSessionFactory.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IRemoteTransferService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\ISecretProtector.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IStartupImpactProvider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IStartupItemProvider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\ISystemClipboardService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\ISystemContextMenuService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\ISystemMetricsProvider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\ITaskStore.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\ITerminalSession.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\ITextFileService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IWindowCaptionHider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IWindowHostService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Capture\ICaptureCancelInput.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Capture\IGlobalHotkeyService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Capture\IScreenCaptureService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Capture\IScreenRecordingService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Capture\IScreenRegionDetector.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Capture\IScrollCaptureService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Capture\NullScreenRegionDetector.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Media\IMediaPlaybackEngine.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Media\MediaFormatCatalog.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Media\MediaItem.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Media\MediaKind.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Media\MediaOpenPolicy.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\ArchiveEntry.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\ArchiveFormat.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\ArchiveOptions.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\ArchiveProgress.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\CleanupModels.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\ClipboardContent.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\CommandPaletteModels.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\CompareModels.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\ConnectionTestResult.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\CustomStartupItem.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\DirectoryListingOptions.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\DiskEntry.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\DiskUsageSnapshot.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\FileEntry.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\FileSearchOptions.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\FileSearchResult.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\ListAnnotation.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\NativeContextMenu.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\NetworkEndpoint.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\ProcessDetail.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\ProcessInfo.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\ProcessInstanceIdentity.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\ProcessOperationResult.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\ProcessPriorityLevel.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\RemoteConnectionProfile.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\RemoteTransferJob.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\SearchQuery.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\StartupImpactInfo.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\StartupItem.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\StartupLaunchResult.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\SystemContextMenuEntry.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\SystemSnapshot.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\TableColumnPreference.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\TaskItem.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\TextFileContent.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Ocr\ITextRecognitionService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\AesGcmFileSecretProtector.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\AffinityMaskUtility.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ArchiveFileSystemProvider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ArchiveNameCodec.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ArchivePathFilter.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ArchiveRootBoundary.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ArchiveService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\BatchRenamePlanner.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\BootSessionIdentifier.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\CaptureGeometry.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\CaptureToolRunner.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\CleanupPathPolicy.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\CleanupQuarantineService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\CleanupRuleFactory.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\CleanupScanner.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ClipboardPastePolicy.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\CommandExpressionEvaluator.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\CommandHistoryStore.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ConnectionManager.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\DefaultArchivePathAccess.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\DefaultDiskUsageProvider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\DefaultFileSystemProvider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\DefaultTextFileService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\DirectoryCompareEngine.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\FfmpegLocator.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\FfmpegRecordingSession.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\FileNameEncodingConverter.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\FileOpenPolicy.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\FileSystemWalkSearchService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\HostKeyExceptions.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ImageOrientation.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\KnownHostStore.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ListTextPolicy.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\MultiSelectionSet.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\NetworkEndpointFilter.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\NullCaptureServices.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\NullNetworkEndpointProvider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\NullStartupImpactProvider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\NullStartupItemProvider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\NullSystemContextMenuService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\NullWindowCaptionHider.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\NullWindowHostService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\PlaintextSecretProtector.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ProcessAppGrouping.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ProcessControlBase.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ProcessCopyPolicy.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ProcessCpuUsageTracker.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ProcessInstanceGuard.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ProcessLeakIgnorePolicy.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ProcessLeakTracker.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ProcessListFilter.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ProcessListGrouping.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ProcessTreeBuilder.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ProcessTreeRules.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\RemotePathUtility.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\RemoteTransferServiceBase.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\SearchQueryParser.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\SelectPathCommandLine.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\SharpArchiveEngine.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\StartupImpactMatcher.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\StartupItemLauncher.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\SystemContextMenuPolicy.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\TarArchiveEngine.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\TaskListCsv.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\TaskManagerFormat.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\TcpConnectivityTester.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\TextDiffEngine.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\TextFileCodec.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\TreemapLayout.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\TreeRowSorter.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\XshellSessionImporter.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Storage\JsonConnectionStore.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Storage\JsonTaskStore.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Storage\ListAnnotationStore.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Storage\TableColumnPreferenceStore.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\TabTaskExplorer.Kernel.csproj" />
+    <None Include="src\TabTaskExplorer.Platform.Linux\LinuxArchivePathAccess.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Linux\LinuxNetworkEndpointProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Linux\LinuxProcessControlService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Linux\LinuxProcessDetailService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Linux\LinuxProcessProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Linux\LinuxScreenCaptureService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Linux\LinuxScreenRecordingService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Linux\LinuxStartupItemProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Linux\LinuxSystemMetricsProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Linux\TabTaskExplorer.Platform.Linux.csproj" />
+    <None Include="src\TabTaskExplorer.Platform.MacOS\MacOSNetworkEndpointProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.MacOS\MacOSProcessControlService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.MacOS\MacOSProcessDetailService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.MacOS\MacProcessProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.MacOS\MacScreenCaptureService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.MacOS\MacScreenRecordingService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.MacOS\MacStartupItemProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.MacOS\MacSystemMetricsProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.MacOS\TabTaskExplorer.Platform.MacOS.csproj" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\EverythingIpcSearchService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\Ocr\WindowsOcrService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\ScrollStitcher.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\TabTaskExplorer.Platform.Windows.csproj" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsCaptionHider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsCaptureCancelInput.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsClipboardImageWriter.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsDiskUsageProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsFileSystemProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsForegroundWindowService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsGlobalHotkeyService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsGraphicsCaptureService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsNetworkEndpointProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsProcessControlService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsProcessDetailService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsProcessDiagnosticService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsProcessProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsProcessWindowService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsScreenCaptureService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsScreenGeometry.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsScreenRecordingService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsScreenRegionDetector.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsScrollCaptureService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsSecretProtector.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsShellContextMenuReader.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsShellMenuPopup.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsStartupImpactProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsStartupItemProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsSystemContextMenuService.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsSystemMetricsProvider.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsWindowHostService.cs" />
+    <None Include="src\TabTaskExplorer.Protocol.Ftp\FtpFileSystemProvider.cs" />
+    <None Include="src\TabTaskExplorer.Protocol.Ftp\FtpSessionFactory.cs" />
+    <None Include="src\TabTaskExplorer.Protocol.Ftp\FtpTransferService.cs" />
+    <None Include="src\TabTaskExplorer.Protocol.Ftp\TabTaskExplorer.Protocol.Ftp.csproj" />
+    <None Include="src\TabTaskExplorer.Protocol.Ssh\SftpFileSystemProvider.cs" />
+    <None Include="src\TabTaskExplorer.Protocol.Ssh\SftpTransferService.cs" />
+    <None Include="src\TabTaskExplorer.Protocol.Ssh\SshJumpChain.cs" />
+    <None Include="src\TabTaskExplorer.Protocol.Ssh\SshSessionFactory.cs" />
+    <None Include="src\TabTaskExplorer.Protocol.Ssh\SshTerminalSession.cs" />
+    <None Include="src\TabTaskExplorer.Protocol.Ssh\TabTaskExplorer.Protocol.Ssh.csproj" />
+    <None Include="src\TabTaskExplorer.Tests\ArchiveFileSystemProviderTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\ArchiveServiceTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\BarcodeDetectionServiceTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\BatchRenamePlannerTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\CleanupQuarantineTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\ClipboardPastePolicyTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\CommandPaletteTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\ConnectionManagerTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\DefaultDiskUsageProviderTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\DefaultFileSystemProviderTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\DiagnosticsBundleTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\DirectoryCompareEngineTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\DiskScanServiceTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\FileDropPolicyTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\FileNameEncodingConverterTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\FileOpenPolicyTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\FileTransferTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\ImageOrientationTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\JsonTaskStoreTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\LinuxArchivePathAccessTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\LogSanitizerTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\MediaFormatCatalogTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\MediaOpenPolicyTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\NetworkEndpointPolicyTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\ProcessLeakTrackerTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\ProcessPanelFeatureTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\RemoteTransferJobTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\SelectPathCommandLineTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\SftpRemotePathTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\SshJumpChainTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\StartupImpactTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\StartupTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\SystemContextMenuPolicyTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\SystemShellContextMenuTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\TabContractTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\TabTaskExplorer.Tests.csproj" />
+    <None Include="src\TabTaskExplorer.Tests\TaskManagerFoundationTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\TextDiffEngineTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\TextFileCodecTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\TreemapLayoutTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\TreemapViewModelTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\TreeRowSorterTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\UiLoggerRotationTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\WebSecurityTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\WindowsNetworkEndpointTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\WindowsProcessControlTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\WindowsProcessDiagnosticTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\WindowsProcessWindowTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\XshellSessionImporterTests.cs" />
+    <None Include="build.bat" />
+    <None Include="ctxmenu-diag-report.txt" />
+    <None Include="Directory.Build.props" />
+    <None Include="README.md" />
+    <None Include="restart.bat" />
+    <None Include="start.bat" />
+    <None Include="stop.bat" />
+    <None Include="TabTaskExplorer.sln" />
+    <None Include="TabTaskExplorer.vcxproj" />
+    <None Include="TabTaskExplorer.vcxproj.filters" />
+    <None Include="THIRD-PARTY-NOTICES.md" />
+    <None Include="upLoad.bat" />
+    <None Include="tools\build_wrapper.cmd" />
+    <None Include="tools\count-app-windows.ps1" />
+    <None Include="tools\diagnose-taskbar.ps1" />
+    <None Include="tools\gen-design-tokens.ps1" />
+    <None Include="tools\generate-app-icon.ps1" />
+    <None Include="tools\rea\Run-Build.ps1" />
+    <None Include="tools\rea\Run-Rea.ps1" />
+    <None Include="tools\rea\Start-Build.ps1" />
+    <None Include="tools\rea\Start-Rea.ps1" />
+    <None Include="tools\status\Build-StatusBoard.ps1" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

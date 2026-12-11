@@ -103,6 +103,12 @@ restart.bat      :: 重启应用
 
 应用启动时自动在 `http://127.0.0.1:15919/` 开启一个仅绑定本机回环地址的调试镜像服务：浏览器打开后看到的页面与程序界面**实时同构**（标签条、文件列表、任务看板、连接管理全部同步，1.5 秒刷新），点击镜像页中的标签还可以反向切换程序界面——借鉴 TabX Explorer 浏览器内核 UI 的调试体验。
 
+## 许可证
+
+自 2026-12-10 起，本项目整体采用 **GNU Affero General Public License v3.0 or later（AGPL-3.0-or-later）**。此前由 TabTaskExplorer 贡献者编写的代码原以 MIT 发布，原版权与许可声明保留在 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
+本项目正在吸收 [Argus](https://github.com/Ray-lea/Argus) 的任务管理功能，Argus 同样采用 AGPL-3.0-or-later；其来源、修改说明与第三方组件清单见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。通过网络使用本项目网页服务的用户，也有权获取对应完整源码。
+
 ## 架构
 
 内核提供跨平台一致的标准接口，应用层只依赖抽象接口，平台与协议差异收敛在适配工程——同一份代码在三个平台上编译行为一致。

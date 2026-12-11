@@ -20,6 +20,8 @@
             <MenuItem Header="返回上一级" Tag="MenuNavigateUp" Click="OnBackgroundNavigateUpClick" />
             <MenuItem Header="粘贴" Tag="MenuPaste" Click="OnBackgroundPasteClick" />
             <MenuItem Header="新建文件夹…" Tag="MenuNewFolder" Click="OnBackgroundNewFolderClick" />
+            <MenuItem Header="在此处打开终端" Tag="MenuOpenTerminal" Click="OnMenuOpenTerminalClick" />
+            <MenuItem Header="用 VS Code 打开" Tag="MenuOpenVsCode" Click="OnMenuOpenVsCodeClick" />
             <Separator />
             <MenuItem Header="系统右键菜单（全部）" IsVisible="False" Tag="SystemMenuItemsHost" />
           </ContextMenu>
@@ -101,6 +103,8 @@
                         <MenuItem Header="粘贴" Tag="MenuPasteToFolder" Click="OnMenuPasteToFolderClick" />
                         <MenuItem Header="压缩为…" Click="OnMenuCompressClick" />
                         <MenuItem Header="解压到…" Click="OnMenuExtractClick" />
+                        <MenuItem Header="在此处打开终端" Tag="MenuOpenTerminal" Click="OnMenuOpenTerminalClick" />
+                        <MenuItem Header="用 VS Code 打开" Tag="MenuOpenVsCode" Click="OnMenuOpenVsCodeClick" />
                         <MenuItem Header="重命名" Click="OnMenuRenameClick" />
                         <MenuItem Header="修改权限" Click="OnMenuChangePermissionsClick" />
                         <MenuItem Header="删除" Click="OnMenuDeleteClick" />

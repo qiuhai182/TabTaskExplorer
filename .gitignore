@@ -222,6 +222,8 @@ tools/*
 # 状态看板生成器：docs/status/BOARD.md 由此脚本生成
 !tools/status/
 !tools/status/*.ps1
+# VS2013 vcxproj 包装工程：构建命令通过它调用 dotnet CLI
+!tools/build_wrapper.cmd
 
 # ---------- 本地个人工具文件（不入库） ----------
 

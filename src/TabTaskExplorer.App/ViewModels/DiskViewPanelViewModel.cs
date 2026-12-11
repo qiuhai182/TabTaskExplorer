@@ -40,6 +40,7 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
     private readonly string ownerId;
     private readonly Timer probeTimer;
     private readonly HashSet<string> pendingProbePaths = new HashSet<string>();
+    private readonly HashSet<string> pendingChildLoadPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> restoreExpandedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     private string summaryText = "正在加载磁盘视图……";
@@ -54,6 +55,20 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
     private bool isForeground;
     private bool closed;
     private bool heartbeatMode;
+    private bool isTreemapMode;
+    private bool treemapHasItems;
+    private bool treemapRefreshing;
+    private bool treemapLastScanFailed;
+    private bool treemapHasCompletedRoot;
+    private bool suppressTreemapPreferenceEvent;
+    private readonly List<DiskRow> treemapNavigationPath = new List<DiskRow>();
+    private readonly Dictionary<string, List<DiskRow>> treemapChildCache = new Dictionary<string, List<DiskRow>>(StringComparer.OrdinalIgnoreCase);
+    private string treemapFailureText = string.Empty;
+    private string treemapDirectoryError = string.Empty;
+    private string treemapStatusText = "正在等待扫描数据……";
+    private string treemapDisplayPath = "此电脑";
+    private double treemapTotalSize;
+    private IReadOnlyList<TreemapItem> treemapItems = Array.Empty<TreemapItem>();
     private long lastVisibleTimestamp;
     private CancellationTokenSource expandCancellationSource = new CancellationTokenSource();
     private string lastTogglePath = string.Empty;
@@ -149,6 +164,582 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
             this.rootPathInput = value == null ? string.Empty : value;
             this.OnPropertyChanged(nameof(this.RootPathInput));
         }
+    }
+
+    /// <summary>是否显示矩形图；关闭时仍显示原有树形列表。</summary>
+    public bool IsTreemapMode
+    {
+        get { return this.isTreemapMode; }
+        set
+        {
+            if (this.isTreemapMode == value)
+            {
+                return;
+            }
+            this.isTreemapMode = value;
+            this.OnPropertyChanged(nameof(this.IsTreemapMode));
+            this.OnPropertyChanged(nameof(this.IsListMode));
+            UiLogger.Log("磁盘视图", "切换占用展示方式：模式=" + (value ? "矩形图" : "列表"));
+            if (value)
+            {
+                this.RefreshTreemap();
+            }
+            if (!this.suppressTreemapPreferenceEvent)
+            {
+                this.TreemapPreferenceChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+    }
+
+    /// <summary>界面切换矩形图时通知宿主保存偏好；初始化旧配置时不触发。</summary>
+    public event EventHandler? TreemapPreferenceChanged;
+
+    /// <summary>用现有应用设置初始化显示模式；旧配置缺少 DiskShowTreemap 时为 false。</summary>
+    /// <param name="showTreemap">是否默认显示矩形图。</param>
+    public void InitializeViewMode(bool showTreemap)
+    {
+        this.suppressTreemapPreferenceEvent = true;
+        try
+        {
+            this.IsTreemapMode = showTreemap;
+        }
+        finally
+        {
+            this.suppressTreemapPreferenceEvent = false;
+        }
+    }
+
+    /// <summary>是否显示原有列表（供界面绑定）。</summary>
+    public bool IsListMode
+    {
+        get { return !this.isTreemapMode; }
+    }
+
+    /// <summary>当前矩形图层级经过前 300 项与“其他”聚合后的节点。</summary>
+    public IReadOnlyList<TreemapItem> TreemapItems
+    {
+        get { return this.treemapItems; }
+        private set
+        {
+            this.treemapItems = value ?? Array.Empty<TreemapItem>();
+            this.OnPropertyChanged(nameof(this.TreemapItems));
+        }
+    }
+
+    /// <summary>当前层级所有正数大小项的合计，用于计算悬停占比。</summary>
+    public double TreemapTotalSize
+    {
+        get { return this.treemapTotalSize; }
+        private set
+        {
+            this.treemapTotalSize = value;
+            this.OnPropertyChanged(nameof(this.TreemapTotalSize));
+            this.OnPropertyChanged(nameof(this.TreemapTotalText));
+        }
+    }
+
+    /// <summary>当前层级合计大小与节点数文本。</summary>
+    public string TreemapTotalText
+    {
+        get
+        {
+            if (this.treemapTotalSize <= 0D)
+            {
+                return "当前层暂无可绘制大小";
+            }
+            return "当前层合计 " + DiskScanService.FormatSize((long)Math.Round(this.treemapTotalSize))
+                + "，显示 " + this.treemapItems.Count + " 个矩形";
+        }
+    }
+
+    /// <summary>矩形图当前目录完整路径；根扫描时为扫描根，此电脑视图为空时显示“此电脑”。</summary>
+    public string TreemapDisplayPath
+    {
+        get { return this.treemapDisplayPath; }
+        private set
+        {
+            this.treemapDisplayPath = value;
+            this.OnPropertyChanged(nameof(this.TreemapDisplayPath));
+        }
+    }
+
+    /// <summary>是否可从矩形图当前层级返回。</summary>
+    public bool TreemapCanGoUp
+    {
+        get
+        {
+            return this.treemapNavigationPath.Count > 0 || this.CurrentRoot().Length > 0;
+        }
+    }
+
+    /// <summary>矩形图状态、进度、错误或操作提示。</summary>
+    public string TreemapStatusText
+    {
+        get { return this.treemapStatusText; }
+        private set
+        {
+            this.treemapStatusText = value ?? string.Empty;
+            this.OnPropertyChanged(nameof(this.TreemapStatusText));
+        }
+    }
+
+    /// <summary>当前是否存在可绘制矩形；没有时显示居中的明确空/错状态。</summary>
+    public bool TreemapHasItems
+    {
+        get { return this.treemapHasItems; }
+        private set
+        {
+            if (this.treemapHasItems == value)
+            {
+                return;
+            }
+            this.treemapHasItems = value;
+            this.OnPropertyChanged(nameof(this.TreemapHasItems));
+            this.OnPropertyChanged(nameof(this.TreemapShowEmptyState));
+        }
+    }
+
+    /// <summary>是否显示矩形图空状态文字。</summary>
+    public bool TreemapShowEmptyState
+    {
+        get { return !this.treemapHasItems; }
+    }
+
+    /// <summary>当前矩形图下钻目录；为空表示扫描根层级。</summary>
+    internal DiskRow? TreemapCurrentDirectory
+    {
+        get
+        {
+            return this.treemapNavigationPath.Count == 0
+                ? null
+                : this.treemapNavigationPath[this.treemapNavigationPath.Count - 1];
+        }
+    }
+
+    /// <summary>当前是否位于扫描根之内的矩形图下钻层级。</summary>
+    private bool IsTreemapInsideDirectory
+    {
+        get { return this.treemapNavigationPath.Count > 0; }
+    }
+
+    /// <summary>进入某个真实目录的直接子项层级；“其他”聚合项与文件禁止下钻。</summary>
+    /// <param name="item">矩形图节点。</param>
+    /// <returns>是否接受下钻；正在加载或已进入目录时也返回 true。</returns>
+    public bool DrillIntoTreemapDirectory(TreemapItem item)
+    {
+        return this.DrillIntoTreemapDirectory(item, true);
+    }
+
+    /// <summary>下钻的可测试实现；loadChildren=false 仅用于已有直接子行的纯导航测试。</summary>
+    internal bool DrillIntoTreemapDirectory(TreemapItem item, bool loadChildren)
+    {
+        if (item == null || item.IsOther || !item.IsDirectory || string.IsNullOrWhiteSpace(item.FullPath))
+        {
+            UiLogger.Log("磁盘视图", "矩形图下钻被拒绝：路径=" + (item == null ? "无" : item.FullPath)
+                + " 原因=“其他”聚合项、文件或空路径不能下钻");
+            return false;
+        }
+        DiskRow? row = this.FindTreemapRow(item);
+        if (row == null)
+        {
+            this.treemapStatusText = "未在当前扫描快照中找到该目录，请刷新后重试：" + item.FullPath;
+            this.OnPropertyChanged(nameof(this.TreemapStatusText));
+            UiLogger.Log("磁盘视图", "矩形图下钻失败：路径=" + item.FullPath + " 原因=当前层级行数据已失效");
+            return false;
+        }
+        this.treemapNavigationPath.Add(row);
+        this.treemapDirectoryError = string.Empty;
+        if (loadChildren)
+        {
+            this.EnsureTreemapChildrenLoaded(row);
+        }
+        this.RefreshTreemap();
+        UiLogger.Log("磁盘视图", "矩形图下钻：目录=" + row.FullPath
+            + " 已有直接子行=" + row.Children.Count + " 结果=已进入该层级"
+            + (row.Children.Count == 0 ? "，子项可能正在加载" : string.Empty));
+        return true;
+    }
+
+    /// <summary>显示一次矩形图操作提示（例如点击“其他”不可下钻），下一次数据刷新会恢复状态说明。</summary>
+    public void SetTreemapTransientMessage(string message)
+    {
+        this.TreemapStatusText = message ?? string.Empty;
+    }
+
+    /// <summary>从矩形图当前目录返回上一级；位于扫描根时返回扫描根的父目录。</summary>
+    public void NavigateTreemapUp()
+    {
+        if (this.treemapNavigationPath.Count > 0)
+        {
+            this.treemapNavigationPath.RemoveAt(this.treemapNavigationPath.Count - 1);
+            this.treemapDirectoryError = string.Empty;
+            this.RefreshTreemap();
+            UiLogger.Log("磁盘视图", "矩形图返回上一级：目录=" + this.TreemapDisplayPath);
+            return;
+        }
+        string root = this.CurrentRoot();
+        if (root.Length == 0)
+        {
+            return;
+        }
+        UiLogger.Log("磁盘视图", "矩形图从扫描根返回上级：原根目录=" + root);
+        this.NavigateUp();
+    }
+
+    /// <summary>按完整路径在当前矩形图层级查找真实磁盘行；“其他”聚合项不会匹配。</summary>
+    /// <param name="item">矩形图节点。</param>
+    /// <returns>对应磁盘行；找不到时为空。</returns>
+    internal DiskRow? FindTreemapRow(TreemapItem item)
+    {
+        if (item == null || item.IsOther || string.IsNullOrEmpty(item.FullPath))
+        {
+            return null;
+        }
+        List<DiskRow> rows = this.GetTreemapSourceRows();
+        foreach (DiskRow row in rows)
+        {
+            if (string.Equals(row.FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return row;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>根目录扫描完成或目录大小变化后重建矩形图数据；非矩形图模式不做额外工作。</summary>
+    private void RefreshTreemap()
+    {
+        if (!this.isTreemapMode)
+        {
+            return;
+        }
+        string unsupported = this.GetUnsupportedTreemapPathReason();
+        if (unsupported.Length > 0)
+        {
+            this.treemapItems = Array.Empty<TreemapItem>();
+            this.OnPropertyChanged(nameof(this.TreemapItems));
+            this.TreemapTotalSize = 0D;
+            this.TreemapHasItems = false;
+            this.TreemapDisplayPath = this.CurrentRoot();
+            this.TreemapStatusText = unsupported;
+            this.OnPropertyChanged(nameof(this.TreemapCanGoUp));
+            return;
+        }
+
+        List<DiskRow> source = this.GetTreemapSourceRows();
+        DiskRow? currentDirectory = this.TreemapCurrentDirectory;
+        string currentPath = currentDirectory == null
+            ? (this.CurrentRoot().Length == 0 ? "此电脑" : this.CurrentRoot())
+            : currentDirectory.FullPath;
+        DiskTreemapMapping mapping = BuildTreemapMapping(source, TreemapLayout.DefaultMaxVisible, string.Empty);
+
+        this.TreemapDisplayPath = currentPath;
+        this.TreemapTotalSize = mapping.TotalSize;
+        this.TreemapItems = mapping.Items;
+        this.TreemapHasItems = mapping.Items.Count > 0;
+        this.OnPropertyChanged(nameof(this.TreemapCanGoUp));
+        this.UpdateTreemapStatus(mapping.SourceCount, mapping.PositiveCount, mapping.PendingCount, mapping.Items);
+    }
+
+    /// <summary>
+    /// 把当前层的 <see cref="DiskRow"/> 直接子行映射为矩形图节点并执行 Top-N 聚合。
+    /// 大小只取 <see cref="DiskRow.SizeBytes"/>：它表示文件逻辑长度及目录内文件递归长度，
+    /// 与列表排序、扫描汇总使用同一数值；不从可能包含“已用/总量”的 SizeText 解析。
+    /// </summary>
+    /// <param name="source">当前目录的直接子行，不应包含已展开的后代。</param>
+    /// <param name="maxVisible">保留的最大真实项数量。</param>
+    /// <param name="otherFullPath">“其他”项携带的路径；默认空路径，且其 IsOther 始终禁止下钻。</param>
+    /// <returns>聚合后的节点、合计大小以及扫描中/零大小计数。</returns>
+    internal static DiskTreemapMapping BuildTreemapMapping(
+        IEnumerable<DiskRow>? source,
+        int maxVisible = TreemapLayout.DefaultMaxVisible,
+        string otherFullPath = "")
+    {
+        List<TreemapItem> items = new List<TreemapItem>();
+        int sourceCount = 0;
+        int positiveCount = 0;
+        int pendingCount = 0;
+        double totalSize = 0D;
+        double compensation = 0D;
+        if (source != null)
+        {
+            foreach (DiskRow row in source)
+            {
+                if (row == null)
+                {
+                    continue;
+                }
+                sourceCount++;
+                if (row.IsPendingSize)
+                {
+                    pendingCount++;
+                }
+                if (row.SizeBytes <= 0L)
+                {
+                    continue;
+                }
+                positiveCount++;
+                double size = row.SizeBytes;
+                double adjusted = size - compensation;
+                double next = totalSize + adjusted;
+                compensation = (next - totalSize) - adjusted;
+                totalSize = next;
+                string id = string.IsNullOrEmpty(row.FullPath) ? row.Name : row.FullPath;
+                items.Add(new TreemapItem(id, row.FullPath, row.Name, row.IsDirectory, size)
+                {
+                    Id = id,
+                });
+            }
+        }
+        List<TreemapItem> aggregated = TreemapLayout.AggregateTopItems(
+            items,
+            maxVisible,
+            TreemapLayout.DefaultOtherName,
+            otherFullPath ?? string.Empty,
+            null);
+        return new DiskTreemapMapping(sourceCount, positiveCount, pendingCount, totalSize, aggregated);
+    }
+
+    /// <summary>矩形图映射结果：保留源行计数、大小合计与聚合节点，供界面和状态文字使用。</summary>
+    internal sealed class DiskTreemapMapping
+    {
+        /// <summary>创建映射结果。</summary>
+        public DiskTreemapMapping(int sourceCount, int positiveCount, int pendingCount,
+            double totalSize, IReadOnlyList<TreemapItem> items)
+        {
+            this.SourceCount = sourceCount;
+            this.PositiveCount = positiveCount;
+            this.PendingCount = pendingCount;
+            this.TotalSize = totalSize;
+            this.Items = items;
+        }
+
+        /// <summary>源行数。</summary>
+        public int SourceCount { get; private set; }
+
+        /// <summary>已有正数大小的行数。</summary>
+        public int PositiveCount { get; private set; }
+
+        /// <summary>仍在计算大小的行数。</summary>
+        public int PendingCount { get; private set; }
+
+        /// <summary>源行大小合计（字节）。</summary>
+        public double TotalSize { get; private set; }
+
+        /// <summary>聚合后的矩形图节点。</summary>
+        public IReadOnlyList<TreemapItem> Items { get; private set; }
+    }
+
+    /// <summary>仅刷新状态文字，避免扫描进度频繁重建 300 个节点。</summary>
+    private void UpdateTreemapStatus()
+    {
+        if (!this.isTreemapMode)
+        {
+            return;
+        }
+        List<DiskRow> source = this.GetTreemapSourceRows();
+        int positiveCount = 0;
+        int pendingCount = 0;
+        foreach (DiskRow row in source)
+        {
+            if (row.SizeBytes > 0L)
+            {
+                positiveCount++;
+            }
+            if (row.IsPendingSize)
+            {
+                pendingCount++;
+            }
+        }
+        this.UpdateTreemapStatus(source.Count, positiveCount, pendingCount, this.treemapItems);
+    }
+
+    /// <summary>生成扫描中、空目录、无权限、不支持路径与普通操作提示。</summary>
+    private void UpdateTreemapStatus(int sourceCount, int positiveCount, int pendingCount,
+        IReadOnlyList<TreemapItem> aggregated)
+    {
+        if (this.treemapDirectoryError.Length > 0)
+        {
+            this.TreemapStatusText = this.treemapDirectoryError;
+            return;
+        }
+        if (this.treemapLastScanFailed && !this.IsTreemapInsideDirectory)
+        {
+            string summary = this.treemapFailureText;
+            bool permission = summary.IndexOf("拒绝访问", StringComparison.OrdinalIgnoreCase) >= 0
+                || summary.IndexOf("权限", StringComparison.OrdinalIgnoreCase) >= 0
+                || summary.IndexOf("Access to the path", StringComparison.OrdinalIgnoreCase) >= 0
+                || summary.IndexOf("Unauthorized", StringComparison.OrdinalIgnoreCase) >= 0;
+            this.TreemapStatusText = (permission
+                ? "无法读取该目录：权限不足或被拒绝。可换用有权限的本地目录，或以管理员身份运行。"
+                : "磁盘扫描失败：无法读取该路径；请确认目录存在、网络连接正常且当前账户有读取权限。")
+                + Environment.NewLine + summary;
+            return;
+        }
+        if (this.treemapRefreshing && !this.IsTreemapInsideDirectory)
+        {
+            this.TreemapStatusText = this.SummaryText;
+            return;
+        }
+
+        bool directoryLoading = this.TreemapCurrentDirectory != null
+            && this.pendingChildLoadPaths.Contains(this.TreemapCurrentDirectory.FullPath);
+        if (directoryLoading || (this.IsTreemapInsideDirectory && this.TreemapCurrentDirectory != null
+            && !this.treemapChildCache.ContainsKey(this.TreemapCurrentDirectory.FullPath)
+            && this.TreemapCurrentDirectory.Children.Count == 0 && pendingCount == 0))
+        {
+            directoryLoading = true;
+        }
+        if (directoryLoading || pendingCount > 0)
+        {
+            this.TreemapStatusText = "正在枚举目录或补齐子项大小；当前先显示已统计的项目，完成后自动重绘。";
+            return;
+        }
+        if (this.TreemapCurrentDirectory != null && sourceCount == 0)
+        {
+            this.TreemapStatusText = "该目录为空，或当前账户无权列出其中的项目；可返回上一级后切换列表查看详细状态。";
+            return;
+        }
+        if (!this.IsTreemapInsideDirectory && this.treemapHasCompletedRoot && sourceCount == 0)
+        {
+            this.TreemapStatusText = this.CurrentRoot().Length == 0
+                ? "未发现可用驱动器；请连接磁盘后点击刷新。"
+                : "当前目录为空，或没有可统计的文件与目录。";
+            return;
+        }
+        if (!this.treemapHasCompletedRoot && sourceCount == 0)
+        {
+            this.TreemapStatusText = this.CurrentRoot().Length == 0
+                ? "正在读取驱动器列表……"
+                : "正在等待当前目录的扫描数据……";
+            return;
+        }
+        if (positiveCount == 0)
+        {
+            this.TreemapStatusText = "当前层项目均为 0 字节或大小尚未统计，无法按面积绘制；可切换列表查看空目录与详细状态。";
+            return;
+        }
+
+        int otherCount = 0;
+        int omittedCount = 0;
+        foreach (TreemapItem item in aggregated)
+        {
+            if (item.IsOther)
+            {
+                otherCount++;
+                omittedCount = item.AggregatedCount;
+            }
+        }
+        string limit = otherCount > 0
+            ? "已保留最大的 300 个真实项，其余 " + omittedCount + " 项合并为“其他”（不可下钻或打开）。"
+            : "最多显示 300 个最大的真实项。";
+        string zeroHint = sourceCount > positiveCount
+            ? " 另有 " + (sourceCount - positiveCount) + " 个 0 字节或未完成统计的项目不参与面积绘制，可在列表中查看。"
+            : string.Empty;
+        this.TreemapStatusText = limit + zeroHint + " 单击目录下钻，右键使用打开/复制路径等菜单，F5 完全重扫。";
+    }
+
+    /// <summary>取当前层级的直接子行；根层级只取根行，避免把已展开的后代混入。</summary>
+    private List<DiskRow> GetTreemapSourceRows()
+    {
+        List<DiskRow> rows = new List<DiskRow>();
+        if (this.IsTreemapInsideDirectory && this.TreemapCurrentDirectory != null)
+        {
+            DiskRow directory = this.TreemapCurrentDirectory;
+            if (this.treemapChildCache.TryGetValue(directory.FullPath, out List<DiskRow>? cached))
+            {
+                rows.AddRange(cached);
+            }
+            else
+            {
+                rows.AddRange(directory.Children);
+            }
+            return rows;
+        }
+        foreach (DiskRow row in this.Rows)
+        {
+            if (row.Parent == null && row.Level == 0)
+            {
+                rows.Add(row);
+            }
+        }
+        return rows;
+    }
+
+    /// <summary>识别明确不支持的远程 URI、压缩包虚拟路径和普通文件路径，避免发起无意义扫描。</summary>
+    private string GetUnsupportedTreemapPathReason()
+    {
+        string root = this.CurrentRoot();
+        if (root.Length == 0)
+        {
+            return string.Empty;
+        }
+        if (root.StartsWith("sftp://", StringComparison.OrdinalIgnoreCase)
+            || root.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase)
+            || root.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase)
+            || root.StartsWith("ftps://", StringComparison.OrdinalIgnoreCase))
+        {
+            return "远程连接路径暂不支持磁盘矩形图；请在远程文件标签中查看，或切换本地磁盘视图。";
+        }
+        if (IsArchiveVirtualOrFilePath(root))
+        {
+            return "压缩包及其虚拟目录不支持磁盘矩形图；请在压缩包文件标签中浏览，或解压到本地目录后再统计。";
+        }
+        try
+        {
+            if (File.Exists(root) && !Directory.Exists(root))
+            {
+                return "该路径是文件而不是目录，不能生成当前目录的占用矩形图；请选择磁盘或文件夹。";
+            }
+        }
+        catch (Exception)
+        {
+            // 路径格式异常交给现有扫描流程显示失败，避免在这里吞掉具体错误。
+        }
+        return string.Empty;
+    }
+
+    /// <summary>检查路径中是否存在“真实压缩包文件 + 内部路径”的片段；仅对看起来像压缩包的前缀做磁盘探测。</summary>
+    private static bool IsArchiveVirtualOrFilePath(string root)
+    {
+        if (ArchiveFormats.IsArchivePath(root))
+        {
+            try
+            {
+                if (File.Exists(root))
+                {
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+        for (int index = 0; index < root.Length; index++)
+        {
+            if (root[index] != Path.DirectorySeparatorChar && root[index] != Path.AltDirectorySeparatorChar)
+            {
+                continue;
+            }
+            string prefix = root.Substring(0, index);
+            if (prefix.Length < 4 || !ArchiveFormats.IsArchivePath(prefix))
+            {
+                continue;
+            }
+            try
+            {
+                if (File.Exists(prefix))
+                {
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>点击表头排序：重复点击同一字段切换升序降序，点击新字段按升序排列。
@@ -264,16 +855,25 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
             {
                 this.lastVisibleTimestamp = Stopwatch.GetTimestamp();
             }
+            this.treemapLastScanFailed = false;
             if (root.Length == 0)
             {
                 this.SummaryText = "正在加载磁盘视图……";
+                this.treemapRefreshing = false;
+                this.RefreshTreemap();
                 this.BeginLoadDrives();
             }
             else
             {
                 this.SummaryText = "正在扫描 " + root + " ……";
                 this.subscribedRoot = root;
+                this.treemapRefreshing = true;
+                this.RefreshTreemap();
                 this.scanService.RequestScan(root, this.ownerId, false, true);
+            }
+            if (this.IsTreemapInsideDirectory && this.TreemapCurrentDirectory != null)
+            {
+                this.EnsureTreemapChildrenLoaded(this.TreemapCurrentDirectory);
             }
             this.probeTimer.Change(2000, 5000);
         }
@@ -330,7 +930,15 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
         {
             this.Rows.Clear();
             this.restoreExpandedPaths.Clear();
+            this.treemapHasCompletedRoot = false;
+            this.treemapChildCache.Clear();
         }
+        this.treemapNavigationPath.Clear();
+        this.treemapDirectoryError = string.Empty;
+        this.treemapLastScanFailed = false;
+        this.treemapFailureText = string.Empty;
+        this.treemapRefreshing = path.Length > 0;
+        this.RefreshTreemap();
         if (path.Length == 0)
         {
             this.SummaryText = "正在加载磁盘视图……";
@@ -341,6 +949,7 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
         this.SummaryText = forceFull ? "正在完全重扫 " + path + " ……" : "正在扫描 " + path + " ……";
         UiLogger.Log("磁盘视图", (forceFull ? "开始完全重扫：" : "开始扫描：") + "根目录=" + path);
         this.subscribedRoot = path;
+        this.RefreshTreemap();
         if (this.isForeground)
         {
             this.scanService.RequestScan(path, this.ownerId, forceFull, !forceFull);
@@ -376,6 +985,10 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
     {
         if (row == null)
         {
+            if (this.isTreemapMode && this.TreemapCurrentDirectory != null)
+            {
+                return this.TreemapCurrentDirectory.FullPath;
+            }
             return this.CurrentRoot();
         }
         if (row.IsDirectory)
@@ -625,8 +1238,22 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
                 break;
             }
         }
+        bool isTreemapCurrentDirectory = this.IsTreemapInsideDirectory && this.TreemapCurrentDirectory != null
+            && string.Equals(WebContextMenuPolicy.NormalizePath(this.TreemapCurrentDirectory.FullPath),
+                WebContextMenuPolicy.NormalizePath(target), StringComparison.OrdinalIgnoreCase);
+        if (isTreemapCurrentDirectory)
+        {
+            this.treemapChildCache.Remove(this.TreemapCurrentDirectory!.FullPath);
+        }
         if (visibleDirectory == null)
         {
+            if (isTreemapCurrentDirectory)
+            {
+                this.pendingChildLoadPaths.Remove(this.TreemapCurrentDirectory!.FullPath);
+                this.EnsureTreemapChildrenLoaded(this.TreemapCurrentDirectory);
+                this.RefreshTreemap();
+                return;
+            }
             UiLogger.Log("磁盘视图", "刷新目录：目录不在当前可见树内，保持现状 路径=" + target);
             return;
         }
@@ -1021,12 +1648,20 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
         {
             this.Rows.Add(row.Clone());
         }
+        this.treemapNavigationPath.Clear();
+        this.treemapChildCache.Clear();
+        this.treemapDirectoryError = string.Empty;
+        this.treemapRefreshing = false;
+        this.treemapHasCompletedRoot = true;
+        this.treemapLastScanFailed = result.Failed;
+        this.treemapFailureText = result.Failed ? result.SummaryText : string.Empty;
         if (this.sortField.Length > 0)
         {
             this.ReapplySort();
         }
         this.SummaryText = result.SummaryText;
         this.RestoreExpandedState();
+        this.RefreshTreemap();
     }
 
     /// <summary>展开目录：置展开标记后在后台枚举一层子项，再回填到界面。</summary>
@@ -1034,10 +1669,39 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
     private void ExpandRow(DiskRow row)
     {
         row.IsExpanded = true;
+        this.EnsureChildrenLoaded(row, false);
+    }
+
+    /// <summary>矩形图下钻只取直接子行；不改变列表展开状态，也不向可见列表插入后代。</summary>
+    private void EnsureTreemapChildrenLoaded(DiskRow row)
+    {
+        if (this.treemapChildCache.ContainsKey(row.FullPath) || this.pendingChildLoadPaths.Contains(row.FullPath))
+        {
+            return;
+        }
+        if (row.Children.Count > 0)
+        {
+            this.treemapChildCache[row.FullPath] = new List<DiskRow>(row.Children);
+            return;
+        }
+        this.EnsureChildrenLoaded(row, true);
+    }
+
+    /// <summary>枚举一层子项；treemapOnly 时结果只进入矩形图缓存，不影响列表。</summary>
+    private void EnsureChildrenLoaded(DiskRow row, bool treemapOnly)
+    {
+        if (!treemapOnly)
+        {
+            row.IsExpanded = true;
+        }
         this.pendingProbePaths.Add(row.FullPath);
+        this.pendingChildLoadPaths.Add(row.FullPath);
         CancellationToken token = this.expandCancellationSource.Token;
-        LoadChildrenRequest request = new LoadChildrenRequest(this, row, token);
-        UiLogger.Log("磁盘视图", "展开目录：路径=" + row.FullPath);
+        LoadChildrenRequest request = new LoadChildrenRequest(this, row, token)
+        {
+            TreemapOnly = treemapOnly,
+        };
+        UiLogger.Log("磁盘视图", treemapOnly ? "矩形图加载直接子项：路径=" + row.FullPath : "展开目录：路径=" + row.FullPath);
         Task.Run(request.Execute);
     }
 
@@ -1099,17 +1763,31 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
             return;
         }
         this.pendingProbePaths.Remove(parent.FullPath);
+        this.pendingChildLoadPaths.Remove(parent.FullPath);
         if (request.Error != null || request.Children == null)
         {
-            parent.IsExpanded = false;
+            if (!request.TreemapOnly)
+            {
+                parent.IsExpanded = false;
+            }
+            if (request.TreemapOnly)
+            {
+                this.treemapChildCache[parent.FullPath] = new List<DiskRow>();
+            }
+            if (object.ReferenceEquals(parent, this.TreemapCurrentDirectory))
+            {
+                this.treemapDirectoryError = "无法列出该目录的直接子项：可能权限不足、路径已失效或网络不可用。"
+                    + Environment.NewLine + (request.Error == null ? "扫描服务未返回子项数据。" : request.Error.Message);
+                this.RefreshTreemap();
+            }
             return;
         }
-        if (!parent.IsExpanded)
+        if (!request.TreemapOnly && !parent.IsExpanded)
         {
             return;
         }
         int parentIndex = this.Rows.IndexOf(parent);
-        if (parentIndex < 0 || parent.Children.Count > 0)
+        if ((!request.TreemapOnly && parentIndex < 0) || parent.Children.Count > 0)
         {
             return;
         }
@@ -1117,19 +1795,38 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
         int insertIndex = parentIndex + 1;
         foreach (DiskRow child in request.Children)
         {
-            parent.Children.Add(child);
-            this.Rows.Insert(insertIndex, child);
-            insertIndex++;
+            if (!request.TreemapOnly)
+            {
+                parent.Children.Add(child);
+                this.Rows.Insert(insertIndex, child);
+                insertIndex++;
+            }
             if (child.IsDirectory && child.IsPendingSize)
             {
                 pending.Add(child);
+            }
+        }
+        this.treemapChildCache[parent.FullPath] = new List<DiskRow>(request.Children);
+        if (request.TreemapOnly)
+        {
+            foreach (DiskRow child in request.Children)
+            {
+                child.Parent = null;
+                child.Level = 0;
             }
         }
         if (parent.IsPendingSize)
         {
             pending.Add(parent);
         }
-        this.RestoreExpandedState();
+        if (!request.TreemapOnly)
+        {
+            this.RestoreExpandedState();
+        }
+        if (object.ReferenceEquals(parent, this.TreemapCurrentDirectory))
+        {
+            this.RefreshTreemap();
+        }
         if (pending.Count == 0)
         {
             return;
@@ -1186,6 +1883,10 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
         foreach (DiskRow anchor in request.Anchors)
         {
             this.ReorderChildrenGroup(anchor);
+        }
+        if (this.isTreemapMode)
+        {
+            this.RefreshTreemap();
         }
         // 回填完成后把新记录的目录大小与修改时间持久化，下次启动可直接复用
         this.scanService.SaveSnapshot();
@@ -1296,6 +1997,11 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
             this.MergeDriveRows(rows);
         }
         this.SummaryText = summary;
+        this.treemapRefreshing = false;
+        this.treemapHasCompletedRoot = true;
+        this.treemapLastScanFailed = summary.StartsWith("扫描失败：", StringComparison.Ordinal);
+        this.treemapFailureText = this.treemapLastScanFailed ? summary : string.Empty;
+        this.RefreshTreemap();
     }
 
     /// <summary>台前周期里直接刷新此电脑视图的驱动器容量（仅读 DriveInfo，成本极低）。</summary>
@@ -1314,6 +2020,7 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
                 freshRows.Add(DiskViewPanelViewModel.BuildDriveRow(drive));
             }
             this.MergeDriveRows(freshRows);
+            this.RefreshTreemap();
         }
         catch (Exception exception)
         {
@@ -1452,6 +2159,7 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
         this.expandCancellationSource.Cancel();
         this.expandCancellationSource = new CancellationTokenSource();
         this.pendingProbePaths.Clear();
+        this.pendingChildLoadPaths.Clear();
     }
 
     /// <summary>取当前根目录（去除首尾空白，留空表示此电脑视图）。</summary>
@@ -1511,6 +2219,9 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
         {
             get { return this.token; }
         }
+
+        /// <summary>是否仅供矩形图使用；为 true 时不改变列表展开状态和可见行集合。</summary>
+        public bool TreemapOnly { get; init; }
 
         /// <summary>枚举得到的子行列表；失败时为空。</summary>
         public List<DiskRow>? Children { get; private set; }
@@ -1702,6 +2413,7 @@ public class DiskViewPanelViewModel : INotifyPropertyChanged, IColumnWidthViewMo
                 return;
             }
             this.owner.SummaryText = this.text;
+            this.owner.UpdateTreemapStatus();
         }
     }
 

@@ -115,15 +115,26 @@ function handleKeyDown(event) {
   if (ctrl && event.key.toLowerCase() === 'a') {
     event.preventDefault();
     if (currentTab && (currentTab.tabType === 'file' || currentTab.tabType === 'search')) { doAction('checkall'); }
+    if (currentTab && currentTab.tabType === 'process') { doAction('processcheckall', '1'); }
     return;
   }
-  if (ctrl && event.key.toLowerCase() === 'c') { event.preventDefault(); doAction('copy'); return; }
+  if (ctrl && event.key.toLowerCase() === 'c') {
+    event.preventDefault();
+    if (currentTab && currentTab.tabType === 'process') { processCopy('Details', 'Name'); }
+    else { doAction('copy'); }
+    return;
+  }
   if (ctrl && event.key.toLowerCase() === 'x') { event.preventDefault(); clickBtn('btnCut', 'cut'); return; }
   if (ctrl && event.key.toLowerCase() === 'v') { event.preventDefault(); clickBtn('btnPaste', 'paste'); return; }
   if (event.altKey && event.key === 'ArrowLeft') { event.preventDefault(); clickBtn('btnBack', 'back'); return; }
   if (event.altKey && event.key === 'ArrowRight') { event.preventDefault(); clickBtn('btnFwd', 'forward'); return; }
   if (event.key === 'F5') { event.preventDefault(); clickBtn(null, 'refresh'); return; }
-  if (event.key === 'Delete') { event.preventDefault(); deleteChecked(); return; }
+  if (event.key === 'Delete') {
+    event.preventDefault();
+    if (currentTab && currentTab.tabType === 'process') { processKill(); }
+    else { deleteChecked(); }
+    return;
+  }
   if (event.key === 'F2' && currentTab && currentTab.tabType === 'file' && focusIndex >= 0) {
     event.preventDefault();
     const renameRow = currentRows[focusIndex];
@@ -131,6 +142,19 @@ function handleKeyDown(event) {
     return;
   }
 
+  if (currentTab && currentTab.tabType === 'process') {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const selected = processSelectedRow();
+      doAction('processmove', (selected ? selected.processId : 0) + ','
+        + (event.key === 'ArrowDown' ? '1' : '-1') + ',' + (event.shiftKey ? '1' : '0'));
+    } else if (event.key === ' ' && processSelectedRow()) {
+      event.preventDefault();
+      const selectedRow = processSelectedRow();
+      processCheck(selectedRow.processId, !selectedRow.isChecked);
+    }
+    return;
+  }
   if (currentTab && (currentTab.tabType !== 'file' && currentTab.tabType !== 'search')) { return; }
   if (event.key === 'ArrowDown') { event.preventDefault(); moveFocus(1, event.shiftKey); }
   else if (event.key === 'ArrowUp') { event.preventDefault(); moveFocus(-1, event.shiftKey); }

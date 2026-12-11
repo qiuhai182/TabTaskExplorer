@@ -53,6 +53,14 @@ public partial class SettingsWindow : Window
     // 快捷键变更立即生效回调：由主窗口注入，用于即时注销全局热键与低级键盘钩子并落盘
     private readonly Action? applyShortcutsImmediately;
 
+    // 启动屏幕「立即应用」回调：由主窗口注入，用于把主窗口立刻移动到所选屏幕
+    private readonly Action? applyStartupScreenImmediately;
+
+    // 启动屏幕下拉框选项：首项为「跟随系统（主屏）」，其后为当前检测到的显示器
+    private readonly List<StartupScreenOption> startupScreenChoices = new List<StartupScreenOption>();
+    // 回填选项期间屏蔽选中项变化事件，避免打开设置窗口就移动主窗口
+    private bool loadingStartupScreen;
+
     // 当前正在等待用户按下组合键的快捷键行；为空表示未处于捕获状态
     private HotkeySetting? capturingShortcut;
 
@@ -123,12 +131,15 @@ public partial class SettingsWindow : Window
     /// 初始分页序号用于侧边栏「右键管理」等入口直接定位到对应分页。
     /// </summary>
     public SettingsWindow(AppSettings settings, ISystemContextMenuService systemContextMenus, string captureEnvironmentText,
-        int initialSectionIndex = 0, Action? openStartupManager = null, Action? applyShortcutsImmediately = null) : this()
+        int initialSectionIndex = 0, Action? openStartupManager = null, Action? applyShortcutsImmediately = null,
+        Action? applyStartupScreenImmediately = null) : this()
     {
         this.systemContextMenus = systemContextMenus;
         this.openStartupManager = openStartupManager;
         this.applyShortcutsImmediately = applyShortcutsImmediately;
+        this.applyStartupScreenImmediately = applyStartupScreenImmediately;
         this.DataContext = settings;
+        this.LoadStartupScreenSettings(settings);
         this.LogLevelBox.SelectedIndex = (int)UiLogger.ParseLevel(settings.LogLevel, LogLevel.Info);
         this.LogDirectoryText.Text = "日志目录=" + UiLogger.LogDirectory;
         this.EditorFontSizeBox.Text = settings.EditorFontSize.ToString();
@@ -163,6 +174,88 @@ public partial class SettingsWindow : Window
             UiLogger.Log("设置窗口", "按入口定位分页：初始分页序号=" + initialSectionIndex
                 + " 超出分页总数=" + this.SectionList.ItemCount + " 结果=失败，保持默认分页");
         }
+    }
+
+    /// <summary>按当前设置回填启动屏幕下拉框；首项固定为「跟随系统（主屏）」。</summary>
+    private void LoadStartupScreenSettings(AppSettings settings)
+    {
+        this.loadingStartupScreen = true;
+        try
+        {
+            this.startupScreenChoices.Clear();
+            this.startupScreenChoices.Add(new StartupScreenOption
+            {
+                Key = StartupScreenModes.Primary,
+                DisplayText = "跟随系统（主屏）",
+            });
+            this.startupScreenChoices.AddRange(StartupScreenService.GetOptions(this));
+            this.StartupScreenBox.ItemsSource = null;
+            this.StartupScreenBox.ItemsSource = this.startupScreenChoices;
+
+            string mode = string.IsNullOrWhiteSpace(settings.StartupScreenMode)
+                ? StartupScreenModes.Primary
+                : settings.StartupScreenMode;
+            int selected = 0;
+            if (string.Equals(mode, StartupScreenModes.Screen, StringComparison.Ordinal)
+                && !string.IsNullOrWhiteSpace(settings.StartupScreenKey))
+            {
+                for (int i = 1; i < this.startupScreenChoices.Count; i++)
+                {
+                    if (string.Equals(this.startupScreenChoices[i].Key, settings.StartupScreenKey, StringComparison.Ordinal))
+                    {
+                        selected = i;
+                        break;
+                    }
+                }
+            }
+            this.StartupScreenBox.SelectedIndex = selected;
+            UiLogger.Log("启动屏幕", "设置窗口加载启动屏幕选项：显示器数量=" + (this.startupScreenChoices.Count - 1)
+                + " 模式=" + mode + " 指定屏幕=" + settings.StartupScreenKey);
+        }
+        finally
+        {
+            this.loadingStartupScreen = false;
+        }
+    }
+
+    /// <summary>选择启动屏幕后立即生效：先写回共享设置，再让主窗口移动到目标屏幕；确定时才落盘。</summary>
+    private void OnStartupScreenSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (this.loadingStartupScreen)
+        {
+            return;
+        }
+        this.CommitStartupScreenSettings();
+        if (this.applyStartupScreenImmediately == null)
+        {
+            UiLogger.Log("启动屏幕", "切换启动屏幕：主窗口回调未注入，设置将在下次启动时生效");
+            return;
+        }
+        this.applyStartupScreenImmediately();
+        AppSettings? settings = this.DataContext as AppSettings;
+        UiLogger.Log("启动屏幕", "切换启动屏幕已立即生效：模式=" + (settings == null ? "未知" : settings.StartupScreenMode)
+            + " 指定屏幕=" + (settings == null ? "无" : settings.StartupScreenKey)
+            + " 选项=" + (this.StartupScreenBox.SelectedItem is StartupScreenOption option ? option.DisplayText : "无"));
+    }
+
+    /// <summary>把启动屏幕下拉框的选择写回共享设置对象，点确定后由调用方落盘。</summary>
+    private void CommitStartupScreenSettings()
+    {
+        AppSettings? settings = this.DataContext as AppSettings;
+        if (settings == null)
+        {
+            return;
+        }
+        int index = this.StartupScreenBox.SelectedIndex;
+        if (index <= 0 || this.StartupScreenBox.SelectedItem is not StartupScreenOption option
+            || string.Equals(option.Key, StartupScreenModes.Primary, StringComparison.Ordinal))
+        {
+            settings.StartupScreenMode = StartupScreenModes.Primary;
+            settings.StartupScreenKey = string.Empty;
+            return;
+        }
+        settings.StartupScreenMode = StartupScreenModes.Screen;
+        settings.StartupScreenKey = option.Key;
     }
 
     private void OnSectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -620,6 +713,7 @@ public partial class SettingsWindow : Window
         this.CancelShortcutCapture("点击确定保存设置");
         this.CommitShortcuts(this.DataContext as AppSettings ?? new AppSettings());
         this.CommitWebSettings();
+        this.CommitStartupScreenSettings();
         this.CommitEditorSettings();
         this.CommitOpenRules();
         this.CommitMediaSettings();
@@ -629,6 +723,8 @@ public partial class SettingsWindow : Window
         if (settings != null)
         {
             UiLogger.Log("配置更改", "设置窗口确定：日志最低级别=" + settings.LogLevel
+                + " 启动屏幕=" + settings.StartupScreenMode
+                + " 指定屏幕=" + (string.IsNullOrEmpty(settings.StartupScreenKey) ? "无" : settings.StartupScreenKey)
                 + " 网页端端口数=" + settings.WebPorts.Count
                 + " 网页端权限方案数=" + settings.WebAccessProfiles.Count
                 + " 编辑器字号=" + settings.EditorFontSize

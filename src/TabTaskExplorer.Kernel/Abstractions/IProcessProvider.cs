@@ -15,6 +15,25 @@ public interface IProcessProvider
     IReadOnlyList<ProcessInfo> ListProcesses();
 
     /// <summary>
+    /// 查询单个进程的当前信息，供危险操作前核对实例。
+    /// 默认实现复用全量枚举；具备单进程快速读取能力的平台应重写，避免一次操作扫描全部进程。
+    /// </summary>
+    /// <param name="processId">进程编号。</param>
+    /// <returns>进程信息；不存在或无法读取时为 null。</returns>
+    ProcessInfo? FindProcess(int processId)
+    {
+        IReadOnlyList<ProcessInfo> processes = this.ListProcesses();
+        foreach (ProcessInfo process in processes)
+        {
+            if (process.ProcessId == processId)
+            {
+                return process;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
     /// 结束指定编号的进程。
     /// </summary>
     /// <param name="processId">进程编号。</param>

@@ -1,22 +1,26 @@
 ﻿<UserControl xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:svc="using:TabTaskExplorer.App.Services"
-        x:Class="TabTaskExplorer.App.Views.DiskViewPanel">
+        xmlns:views="using:TabTaskExplorer.App.Views"
+        x:Class="TabTaskExplorer.App.Views.DiskViewPanel"
+        KeyDown="OnPanelKeyDown">
   <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="12">
 
     <!-- 行 0：路径栏与操作按钮 -->
-    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto">
       <TextBox Grid.Column="0" Text="{Binding RootPathInput}" Watermark="输入磁盘或目录路径，点击扫描统计占用" />
       <Button Grid.Column="1" Content="打开" Margin="6,0,0,0" Click="OnOpenClick" />
       <Button Grid.Column="2" Content="上一级" Margin="6,0,0,0" Click="OnNavigateUpClick" />
       <Button Grid.Column="3" Content="刷新" Margin="6,0,0,0" Click="OnRefreshClick" />
+      <ToggleButton Grid.Column="4" x:Name="TreemapModeButton" Content="矩形图" Margin="6,0,0,0"
+                    IsChecked="{Binding IsTreemapMode, Mode=TwoWay}" ToolTip.Tip="在原有列表与占用矩形图之间切换；不改变列表展开和排序" />
     </Grid>
 
     <!-- 行 1：统计摘要 -->
     <TextBlock Grid.Row="1" Margin="0,8,0,8" Text="{Binding SummaryText}" />
 
-    <!-- 行 2：表头与占用列表 -->
-    <Grid Grid.Row="2" RowDefinitions="Auto,*">
+    <!-- 行 2：原有表头与占用列表；切换矩形图时仅隐藏，不重建或重置列表 -->
+    <Grid Grid.Row="2" RowDefinitions="Auto,*" IsVisible="{Binding IsListMode}">
       <!-- 表头：名称与大小两个星号列设上限，窗口过宽时右侧留白；拖动列边界调整列宽 -->
       <Grid Grid.Row="0" Margin="0,0,0,4"
             svc:ColumnResize.Enabled="True"
@@ -123,6 +127,43 @@
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
+    </Grid>
+
+    <!-- 行 2：矩形图；与列表位于同一单元格，通过 IsVisible 切换 -->
+    <Grid Grid.Row="2" RowDefinitions="Auto,*,Auto" IsVisible="{Binding IsTreemapMode}">
+      <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,6">
+        <Button Grid.Column="0" Content="返回上一级" Click="OnTreemapUpClick"
+                IsEnabled="{Binding TreemapCanGoUp}" ToolTip.Tip="返回矩形图当前目录的上一级（Backspace）" />
+        <TextBlock Grid.Column="1" Margin="10,0,10,0" VerticalAlignment="Center"
+                   Text="{Binding TreemapDisplayPath}" TextTrimming="CharacterEllipsis"
+                   ToolTip.Tip="{Binding TreemapDisplayPath}" />
+        <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding TreemapTotalText}" />
+      </Grid>
+
+      <Border Grid.Row="1" BorderBrush="{DynamicResource SubtleBorderBrush}"
+              BorderThickness="1" CornerRadius="3" Background="Transparent">
+        <Grid>
+          <views:DiskTreemapControl x:Name="TreemapCanvas">
+            <views:DiskTreemapControl.ContextMenu>
+              <ContextMenu Opening="OnTreemapMenuOpening">
+                <MenuItem Header="打开" Click="OnTreemapOpenClick" />
+                <MenuItem Header="复制路径" Click="OnTreemapCopyPathClick" />
+                <Separator />
+                <MenuItem Header="返回上一级" Click="OnTreemapUpClick" />
+                <MenuItem Header="刷新" Click="OnBackgroundRefreshClick" />
+              </ContextMenu>
+            </views:DiskTreemapControl.ContextMenu>
+          </views:DiskTreemapControl>
+          <Border Background="{DynamicResource ContentBrush}" Opacity="0.97"
+                  IsVisible="{Binding TreemapShowEmptyState}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+            <TextBlock Margin="24" MaxWidth="760" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       TextAlignment="Center" TextWrapping="Wrap" Text="{Binding TreemapStatusText}" />
+          </Border>
+        </Grid>
+      </Border>
+
+      <TextBlock Grid.Row="2" Margin="0,6,0,0" TextWrapping="Wrap"
+                 Text="{Binding TreemapStatusText}" />
     </Grid>
 
   </Grid>

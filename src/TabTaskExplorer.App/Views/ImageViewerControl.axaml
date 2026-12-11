@@ -5,10 +5,27 @@
   <!-- 图片显示区：整块黑底，图像居中，缩放 / 旋转 / 平移全部通过 RenderTransform 完成，不重新解码。
        变换对象由代码创建并挂到 Picture 上（TransformGroup 内的命名元素不会生成字段）。 -->
   <Panel x:Name="Root" Background="#000000" ClipToBounds="True">
-    <Image x:Name="Picture"
-           Stretch="None"
-           HorizontalAlignment="Center"
-           VerticalAlignment="Center" />
+    <!-- 外层 PictureContainer 承载手动缩放 / 旋转 / 平移；内层 LayoutTransformControl
+         负责 EXIF 自动方向并交换布局宽高。这样手动平移沿屏幕坐标，且两层互不覆盖。 -->
+    <Grid x:Name="PictureContainer"
+          HorizontalAlignment="Center"
+          VerticalAlignment="Center">
+      <LayoutTransformControl x:Name="OrientationHost"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              ClipToBounds="False">
+        <!-- LayoutTransformControl 会占用直接子控件的 RenderTransform；
+             此内容层不再设置 RenderTransform。 -->
+        <Grid x:Name="OrientationContent"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center">
+          <Image x:Name="Picture"
+                 Stretch="None"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center" />
+        </Grid>
+      </LayoutTransformControl>
+    </Grid>
 
     <!-- 加载中提示：图片解码完成前显示 -->
     <TextBlock x:Name="LoadingText"

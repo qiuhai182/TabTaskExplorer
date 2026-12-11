@@ -199,6 +199,8 @@ public partial class FileListPanel : UserControl
         // 因此持续监听布局更新，把新出现的滚动条逐个改为常驻占位
         this.ListHost.LayoutUpdated += this.OnListHostLayoutUpdated;
         this.Focusable = true;
+        this.DataContextChanged += this.OnFileListDataContextChanged;
+        this.AttachedToVisualTree += this.OnFileListAttachedToVisualTree;
         this.AddHandler(InputElement.KeyDownEvent, this.OnFileViewKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         this.AddHandler(InputElement.PointerPressedEvent, this.OnPointerPressedForDrag, RoutingStrategies.Bubble, handledEventsToo: true);
         this.AddHandler(InputElement.PointerMovedEvent, this.OnPointerMovedForDrag, RoutingStrategies.Bubble, handledEventsToo: true);
@@ -385,6 +387,8 @@ public partial class FileListPanel : UserControl
         {
             return;
         }
+
+        viewModel.ClearSelectedPath();
         if (shift && this.selectionAnchorIndex >= 0 && this.selectionAnchorIndex < rows.Count)
         {
             int start = Math.Min(this.selectionAnchorIndex, index);
@@ -419,11 +423,137 @@ public partial class FileListPanel : UserControl
         {
             ListBox list = viewModel.IsRowStyleLayout ? this.RowList : this.TileList;
             list.ScrollIntoView(index);
+            if (index >= 0 && index < viewModel.VisibleRows.Count
+                && list.ContainerFromIndex(index) is ListBoxItem item)
+            {
+                item.BringIntoView();
+            }
         }
-        catch (Exception)
+        catch (Exception error)
         {
-            // 虚拟化列表尚未创建容器时滚动请求失败可忽略，下次选择会重试
+            // 虚拟化列表尚未创建容器时滚动请求失败可忽略，下次选择会重试。
+            UiLogger.Log("文件列表", "滚动到指定行暂未完成：目标序号=" + index + " 原因=" + error.Message);
         }
+    }
+
+    /// <summary>订阅当前文件标签的定位请求；DataContext 在标签模板复用时会切换，必须先退订旧实例。</summary>
+    private void OnFileListDataContextChanged(object? sender, EventArgs e)
+    {
+        if (this.attachedRevealTab != null)
+        {
+            this.attachedRevealTab.EntryRevealRequested -= this.OnEntryRevealRequested;
+            this.attachedRevealTab.PropertyChanged -= this.OnAttachedTabPropertyChanged;
+            this.attachedRevealTab = null;
+        }
+
+        this.lastRevealedPath = null;
+        if (this.ViewModel != null)
+        {
+            this.attachedRevealTab = this.ViewModel;
+            this.attachedRevealTab.PropertyChanged += this.OnAttachedTabPropertyChanged;
+            this.attachedRevealTab.EntryRevealRequested += this.OnEntryRevealRequested;
+        }
+
+        Avalonia.Threading.Dispatcher.UIThread.Post(this.RevealSelectedPathIfNeeded, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void OnFileListAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(this.RevealSelectedPathIfNeeded, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void OnAttachedTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(FileTabViewModel.SelectedPath))
+        {
+            this.lastRevealedPath = null;
+            Avalonia.Threading.Dispatcher.UIThread.Post(this.RevealSelectedPathIfNeeded,
+                Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+    }
+
+    private FileTabViewModel? attachedRevealTab;
+    private string? lastRevealedPath;
+
+    private void OnEntryRevealRequested(object? sender, RevealEntryEventArgs e)
+    {
+        if (sender is not FileTabViewModel tab || !object.ReferenceEquals(tab, this.ViewModel))
+        {
+            return;
+        }
+
+        if (string.Equals(this.lastRevealedPath, e.FullPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        Avalonia.Threading.Dispatcher.UIThread.Post(delegate
+        {
+            this.ScrollToSelectedPath(e.FullPath, e.VisibleIndex);
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>标签切换到前台后，VM 只保留 SelectedPath，视图在此补做滚动并同步键盘焦点行。</summary>
+    private void RevealSelectedPathIfNeeded()
+    {
+        FileTabViewModel? tab = this.ViewModel;
+        if (tab?.SelectedPath == null || string.Equals(this.lastRevealedPath, tab.SelectedPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        int index = FindVisibleRowIndex(tab, tab.SelectedPath);
+        this.ScrollToSelectedPath(tab.SelectedPath, index);
+    }
+
+    private void ScrollToSelectedPath(string fullPath, int visibleIndex)
+    {
+        FileTabViewModel? tab = this.ViewModel;
+        if (tab == null)
+        {
+            return;
+        }
+
+        int index = visibleIndex >= 0 && visibleIndex < tab.VisibleRows.Count
+            && string.Equals(tab.VisibleRows[visibleIndex].FullPath, fullPath, StringComparison.OrdinalIgnoreCase)
+                ? visibleIndex
+                : FindVisibleRowIndex(tab, fullPath);
+        if (index < 0)
+        {
+            UiLogger.Log("文件列表", "定位滚动未执行：目标不在当前搜索过滤结果中 路径=" + fullPath
+                + " 当前可见行数=" + tab.VisibleRows.Count);
+            return;
+        }
+
+        this.selectionFocusIndex = index;
+        this.selectionAnchorIndex = index;
+        this.ScrollRowIntoView(tab, index);
+        this.lastRevealedPath = fullPath;
+        this.UpdateInfoPane();
+        UiLogger.Log("文件列表", "定位目标已滚动到可见区域：路径=" + fullPath + " 可见行序号=" + index
+            + " 布局=" + (tab.IsRowStyleLayout ? "行式列表" : "图标列表"));
+
+        // ListBox 虚拟化容器可能在本轮 Loaded 后才生成，下一帧再试一次确保目标行真正可见。
+        Avalonia.Threading.Dispatcher.UIThread.Post(delegate
+        {
+            if (object.ReferenceEquals(tab, this.ViewModel))
+            {
+                this.ScrollRowIntoView(tab, index);
+            }
+        }, Avalonia.Threading.DispatcherPriority.Background);
+    }
+
+    private static int FindVisibleRowIndex(FileTabViewModel tab, string fullPath)
+    {
+        for (int i = 0; i < tab.VisibleRows.Count; i++)
+        {
+            if (string.Equals(tab.VisibleRows[i].FullPath, fullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     private int FirstSelectedIndex()
@@ -552,12 +682,32 @@ public partial class FileListPanel : UserControl
         return string.Join("、", pressed);
     }
 
-    /// <summary>指针按下：空白处记录框选起点，条目上记录拖拽按下状态（左键且不在勾选框上）。</summary>
+    /// <summary>指针按下：XButton1/2 优先执行与 Alt+Left/Right 相同的后退/前进；无历史时不处理，保留系统默认。</summary>
     private void OnPointerPressedForDrag(object? sender, PointerPressedEventArgs e)
     {
         this.ClearDragPress();
         this.ClearBandPress();
         PointerPointProperties properties = e.GetCurrentPoint(this).Properties;
+        PointerUpdateKind updateKind = properties.PointerUpdateKind;
+        if (updateKind == PointerUpdateKind.XButton1Pressed || updateKind == PointerUpdateKind.XButton2Pressed)
+        {
+            FileTabViewModel? navigation = this.ViewModel;
+            if (navigation == null)
+            {
+                UiLogger.Log("导航行为", "鼠标侧键按下：标签为空 结果=不处理，保留系统默认行为");
+                return;
+            }
+
+            bool handled = updateKind == PointerUpdateKind.XButton1Pressed
+                ? navigation.TryGoBack()
+                : navigation.TryGoForward();
+            e.Handled = handled;
+            UiLogger.Log("导航行为", updateKind == PointerUpdateKind.XButton1Pressed ? "鼠标 XButton1 后退" : "鼠标 XButton2 前进"
+                + " 当前目录=" + (string.IsNullOrEmpty(navigation.CurrentPath) ? "此电脑" : navigation.CurrentPath)
+                + " 结果=" + (handled ? "已执行导航并标记事件已处理" : "CanExecute 不满足，未处理事件以保留系统默认行为"));
+            return;
+        }
+
         if (!properties.IsLeftButtonPressed)
         {
             UiLogger.Log("程序行为", "列表按下鼠标按键=" + DescribePressedButtons(properties) + " 结果=不是鼠标左键，不进入拖动与框选流程");
@@ -1189,6 +1339,7 @@ public partial class FileListPanel : UserControl
         {
             newFolderItem.IsEnabled = hasDirectory;
         }
+        UpdateDevelopmentToolMenuItems(menu, viewModel, null);
         MenuItem? systemMenuHost = FindSystemMenuHost(menu);
         if (systemMenuHost == null)
         {
@@ -2020,6 +2171,61 @@ public partial class FileListPanel : UserControl
         }
     }
 
+    /// <summary>仅在本机目录且检测到程序时显示终端 / VS Code 入口；远程和压缩包不显示。</summary>
+    private static void UpdateDevelopmentToolMenuItems(ContextMenu menu, FileTabViewModel? viewModel, FileRow? row)
+    {
+        MenuItem? terminal = FindMenuItemByTag(menu, "MenuOpenTerminal");
+        MenuItem? vsCode = FindMenuItemByTag(menu, "MenuOpenVsCode");
+        bool local = viewModel?.FileSystemProvider is Kernel.Services.DefaultFileSystemProvider
+            && !string.IsNullOrWhiteSpace(viewModel.CurrentPath);
+        if (terminal != null)
+        {
+            terminal.IsVisible = local && viewModel!.CanOpenTerminal;
+            terminal.Header = string.IsNullOrWhiteSpace(viewModel.TerminalToolName)
+                ? "在此处打开终端" : "在此处打开 " + viewModel.TerminalToolName;
+        }
+        if (vsCode != null)
+        {
+            vsCode.IsVisible = local && viewModel!.CanOpenVsCode;
+            vsCode.Header = row == null || row.IsDirectory ? "用 VS Code 打开" : "用 VS Code 打开此文件";
+        }
+    }
+
+    /// <summary>终端菜单：空白处使用当前目录，条目上使用文件夹或文件所在目录。</summary>
+    private void OnMenuOpenTerminalClick(object? sender, RoutedEventArgs e)
+    {
+        FileTabViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+        DevelopmentToolLaunchResult result = viewModel.OpenTerminal();
+        if (!result.Success)
+        {
+            viewModel.ShowMessage(result.Message);
+        }
+    }
+
+    /// <summary>VS Code 菜单：条目打开该路径，空白处打开当前目录。</summary>
+    private void OnMenuOpenVsCodeClick(object? sender, RoutedEventArgs e)
+    {
+        FileTabViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+        string? target = this.systemMenuContextRow?.FullPath;
+        if (sender is MenuItem menuItem && menuItem.DataContext is FileRow row)
+        {
+            target = row.FullPath;
+        }
+        DevelopmentToolLaunchResult result = viewModel.OpenVsCode(target);
+        if (!result.Success)
+        {
+            viewModel.ShowMessage(result.Message);
+        }
+    }
+
     /// <summary>条目右键菜单打开前：按右键条目筛选系统右键菜单项并注入占位子菜单。</summary>
     private void OnSystemMenuOpening(object? sender, CancelEventArgs e)
     {
@@ -2034,6 +2240,7 @@ public partial class FileListPanel : UserControl
             UiLogger.Log("程序行为", "右键菜单打开：行路径=未取到 条目类型=未知 结果=失败，菜单未关联列表条目，未添加系统菜单项");
             return;
         }
+        UpdateDevelopmentToolMenuItems(menu, this.ViewModel, row);
         // 「粘贴」只在文件夹条目上显示：粘贴目标是该文件夹本身
         MenuItem? pasteToFolderItem = FindMenuItemByTag(menu, PasteToFolderTag);
         if (pasteToFolderItem != null)

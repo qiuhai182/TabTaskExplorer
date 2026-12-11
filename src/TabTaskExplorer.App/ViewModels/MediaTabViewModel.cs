@@ -43,6 +43,7 @@ public class MediaTabViewModel : INotifyPropertyChanged, ITabView, IDisposable
     private double zoomPercent = 100;
     private bool isBusy;
     private bool isDisposed;
+    private int navigationVersion;
 
     /// <inheritdoc />
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -434,8 +435,18 @@ public class MediaTabViewModel : INotifyPropertyChanged, ITabView, IDisposable
             return;
         }
         bool kindChanged = kind != this.mediaType;
+        int version = ++this.navigationVersion;
         this.ClearError();
+
+        // 必须先解除绑定并释放旧图，再更新 CurrentPath；否则查看器可能用新路径的 EXIF
+        // 短暂变换上一张位图。Source=null 的通知应先于 Dispose，避免界面仍持有已释放位图。
+        this.ReleaseImage();
         this.CurrentPath = path;
+        if (this.playlist.Items.Count > 0)
+        {
+            // 立即推进当前项，连续方向键不必等待解码，否则多次按键会从旧项下标重复选择同一邻居。
+            this.playlist.SetCurrentByPath(path);
+        }
         this.MediaType = kind;
         this.Title = BuildTitle(path, kind);
         this.IsBusy = true;
@@ -444,13 +455,21 @@ public class MediaTabViewModel : INotifyPropertyChanged, ITabView, IDisposable
             if (kind == MediaKind.Image)
             {
                 this.StopEngine();
-                await this.LoadImageAsync(path);
+
+                // 解码完成前显示加载提示，过期结果在 LoadImageAsync 中丢弃。
+                await this.LoadImageAsync(path, version);
             }
             else
             {
                 this.ReleaseImage();
                 this.StartPlayback(path);
             }
+
+            if (version != this.navigationVersion)
+            {
+                return;
+            }
+
             if (kindChanged || this.playlist.Items.Count == 0)
             {
                 await this.ReloadPlaylistAsync();
@@ -459,14 +478,27 @@ public class MediaTabViewModel : INotifyPropertyChanged, ITabView, IDisposable
             {
                 this.playlist.SetCurrentByPath(path);
             }
+
+            if (version != this.navigationVersion)
+            {
+                // 旧目录扫描可能晚于新的选择完成；不要让它把高亮 / 方向键基准留回旧文件。
+                this.playlist.SetCurrentByPath(this.currentPath);
+                return;
+            }
         }
         catch (Exception error)
         {
-            this.ShowError("打开失败：" + error.Message);
+            if (version == this.navigationVersion)
+            {
+                this.ShowError("打开失败：" + error.Message);
+            }
         }
         finally
         {
-            this.IsBusy = false;
+            if (version == this.navigationVersion)
+            {
+                this.IsBusy = false;
+            }
         }
     }
 
@@ -611,6 +643,7 @@ public class MediaTabViewModel : INotifyPropertyChanged, ITabView, IDisposable
             return;
         }
         this.isDisposed = true;
+        this.navigationVersion++;
         this.playlist.ItemActivated -= this.OnPlaylistItemActivated;
         this.playlist.Clear();
         this.StopEngine();
@@ -634,21 +667,28 @@ public class MediaTabViewModel : INotifyPropertyChanged, ITabView, IDisposable
     }
 
     /// <summary>加载图片：超过解码上限时降采样，避免超大图撑爆内存。</summary>
-    private async Task LoadImageAsync(string path)
+    private async Task LoadImageAsync(string path, int version)
     {
         int maxSize = this.settings.MediaImageMaxDecodeSize;
         Bitmap? bitmap = await Task.Run(delegate
         {
             return DecodeBitmap(path, maxSize);
         });
+        if (version != this.navigationVersion || this.isDisposed)
+        {
+            // 快速方向键切换时只允许当前导航请求更新界面，避免旧解码覆盖新图片。
+            bitmap?.Dispose();
+            return;
+        }
         if (bitmap == null)
         {
             this.ShowError("无法解码该图片：" + Path.GetFileName(path));
             return;
         }
-        this.ReleaseImage();
         this.ImageSource = bitmap;
-        this.ZoomPercent = 100;
+
+        // ImageViewerControl 在 Source 变化并完成 Fit 后回写真实百分比；
+        // 这里不能再强制设为 100，否则状态栏与实际适应窗口比例不一致。
         long sizeBytes = 0;
         try
         {
@@ -760,8 +800,9 @@ public class MediaTabViewModel : INotifyPropertyChanged, ITabView, IDisposable
     {
         if (this.imageSource != null)
         {
-            this.imageSource.Dispose();
+            Bitmap? oldBitmap = this.imageSource;
             this.ImageSource = null;
+            oldBitmap.Dispose();
         }
         this.ImageInfoText = string.Empty;
     }

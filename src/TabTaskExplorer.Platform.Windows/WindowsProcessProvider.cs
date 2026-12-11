@@ -36,6 +36,25 @@ public class WindowsProcessProvider : IProcessProvider
         return result;
     }
 
+    /// <summary>只读取指定进程，避免每次危险操作都枚举全部进程及其命令行。</summary>
+    /// <param name="processId">进程编号。</param>
+    /// <returns>进程信息；不存在时为 null。</returns>
+    public ProcessInfo? FindProcess(int processId)
+    {
+        if (processId <= 0)
+        {
+            return null;
+        }
+        ProcessInfo info = new ProcessInfo();
+        info.ProcessId = processId;
+        FillFromProcessApi(info);
+        if (!info.StartTime.HasValue && info.IsAccessDenied)
+        {
+            return null;
+        }
+        return info;
+    }
+
     public bool Terminate(int processId)
     {
         try
@@ -133,6 +152,16 @@ public class WindowsProcessProvider : IProcessProvider
                 info.ExecutablePath = string.Empty;
                 info.IsAccessDenied = true;
             }
+            try
+            {
+                info.SessionId = process.SessionId;
+            }
+            catch
+            {
+                info.SessionId = null;
+            }
+            ReadMemoryAndGuiResources(process, info);
+            ReadVersionInformation(info);
             info.UserName = WindowsProcessDetailService.ReadUserName(process);
             info.CommandLine = WindowsProcessDetailService.ReadCommandLine(process);
             if (info.UserName.Length == 0)
@@ -140,6 +169,64 @@ public class WindowsProcessProvider : IProcessProvider
                 info.IsAccessDenied = true;
             }
             ReadIoBytes(process, info);
+        }
+    }
+
+    /// <summary>
+    /// 读取内存计数器与 GDI/USER 对象。GetProcessMemoryInfo 的专用工作集/提交量/池字段
+    /// 比 Process.WorkingSet64 更接近任务管理器口径；任一 API 失败只保留未知，不影响其他字段。
+    /// </summary>
+    private static void ReadMemoryAndGuiResources(Process process, ProcessInfo info)
+    {
+        try
+        {
+            ProcessMemoryCountersEx counters = new ProcessMemoryCountersEx();
+            counters.cb = (uint)Marshal.SizeOf(typeof(ProcessMemoryCountersEx));
+            if (GetProcessMemoryInfo(process.Handle, out counters, (uint)Marshal.SizeOf(typeof(ProcessMemoryCountersEx))))
+            {
+                info.PrivateWorkingSetBytes = (long)counters.PrivateUsage;
+                info.CommitBytes = (long)counters.PagefileUsage;
+                info.PagedPoolBytes = (long)counters.QuotaPagedPoolUsage;
+                info.NonPagedPoolBytes = (long)counters.QuotaNonPagedPoolUsage;
+                if (counters.WorkingSetSize != UIntPtr.Zero)
+                {
+                    info.MemoryBytes = (long)counters.WorkingSetSize;
+                }
+            }
+        }
+        catch
+        {
+            // 句柄权限不足或进程已退出：保留 Process 类已读到的工作集
+        }
+        try
+        {
+            info.GdiObjectCount = GetGuiResources(process.Handle, 0);
+            info.UserObjectCount = GetGuiResources(process.Handle, 1);
+        }
+        catch
+        {
+            info.GdiObjectCount = null;
+            info.UserObjectCount = null;
+        }
+    }
+
+    /// <summary>从可执行文件版本资源读取描述、公司与版本；路径未知或无权读取时保持空字符串。</summary>
+    private static void ReadVersionInformation(ProcessInfo info)
+    {
+        if (string.IsNullOrEmpty(info.ExecutablePath))
+        {
+            return;
+        }
+        try
+        {
+            FileVersionInfo version = FileVersionInfo.GetVersionInfo(info.ExecutablePath);
+            info.Description = version.FileDescription ?? string.Empty;
+            info.CompanyName = version.CompanyName ?? string.Empty;
+            info.FileVersion = version.FileVersion ?? string.Empty;
+        }
+        catch
+        {
+            // 系统进程或文件已被删除：版本信息不可用
         }
     }
 
@@ -234,6 +321,23 @@ public class WindowsProcessProvider : IProcessProvider
         public string ExecutableName { get; set; } = string.Empty;
     }
 
+    /// <summary>GetProcessMemoryInfo 返回的扩展进程内存计数；指针宽度随 x86/x64 自动封送。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessMemoryCountersEx
+    {
+        public uint cb;
+        public uint PageFaultCount;
+        public UIntPtr PeakWorkingSetSize;
+        public UIntPtr WorkingSetSize;
+        public UIntPtr QuotaPeakPagedPoolUsage;
+        public UIntPtr QuotaPagedPoolUsage;
+        public UIntPtr QuotaPeakNonPagedPoolUsage;
+        public UIntPtr QuotaNonPagedPoolUsage;
+        public UIntPtr PagefileUsage;
+        public UIntPtr PeakPagefileUsage;
+        public UIntPtr PrivateUsage;
+    }
+
     /// <summary>GetProcessIoCounters 返回的进程 I/O 计数结构。</summary>
     private struct ProcessIoCounters
     {
@@ -280,4 +384,10 @@ public class WindowsProcessProvider : IProcessProvider
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetProcessIoCounters(IntPtr hProcess, out ProcessIoCounters lpIoCounters);
+
+    [DllImport("psapi.dll", SetLastError = true)]
+    private static extern bool GetProcessMemoryInfo(IntPtr hProcess, out ProcessMemoryCountersEx counters, uint size);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int GetGuiResources(IntPtr hProcess, uint uiFlags);
 }

@@ -1,0 +1,55 @@
+﻿<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="TabTaskExplorer.App.Views.NetworkEndpointPanel">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="8,4">
+    <WrapPanel Orientation="Horizontal" Margin="0,0,0,4">
+      <Button Content="刷新" Click="OnRefreshClick" />
+      <TextBox x:Name="PortBox" Width="130" Watermark="按端口精确搜索" TextChanged="OnPortTextChanged" />
+      <ComboBox x:Name="StateBox" Width="120" SelectionChanged="OnStateChanged">
+        <ComboBoxItem Content="全部状态" Tag="0" />
+        <ComboBoxItem Content="监听" Tag="1" />
+        <ComboBoxItem Content="已连接" Tag="2" />
+      </ComboBox>
+      <ComboBox x:Name="ProtocolBox" Width="120" SelectionChanged="OnProtocolChanged">
+        <ComboBoxItem Content="全部协议" Tag="0" />
+        <ComboBoxItem Content="TCP" Tag="1" />
+        <ComboBoxItem Content="TCPv6" Tag="2" />
+        <ComboBoxItem Content="UDP" Tag="3" />
+        <ComboBoxItem Content="UDPv6" Tag="4" />
+      </ComboBox>
+      <CheckBox Content="隐藏无归属" Click="OnHideUnownedClick" />
+      <CheckBox Content="按应用分组" Click="OnGroupClick" />
+      <Button Content="断开所选 TCP" Click="OnDisconnectClick" />
+    </WrapPanel>
+    <TextBlock Grid.Row="1" Margin="0,6" Text="{Binding CapabilityText}" Foreground="{DynamicResource TextMutedBrush}" />
+    <Grid Grid.Row="2" RowDefinitions="Auto,*">
+      <Grid ColumnDefinitions="11*,7*,12*,12*,8*,7*" Margin="0,4">
+        <TextBlock Grid.Column="0" Text="进程 / 分组" FontWeight="Medium" />
+        <TextBlock Grid.Column="1" Text="协议" FontWeight="Medium" />
+        <TextBlock Grid.Column="2" Text="本地地址" FontWeight="Medium" />
+        <TextBlock Grid.Column="3" Text="远程地址" FontWeight="Medium" />
+        <TextBlock Grid.Column="4" Text="状态" FontWeight="Medium" />
+        <TextBlock Grid.Column="5" Text="PID / 数量" FontWeight="Medium" />
+      </Grid>
+      <ListBox Grid.Row="1" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+               DoubleTapped="OnRowDoubleTapped" Background="Transparent" BorderThickness="0">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Grid ColumnDefinitions="11*,7*,12*,12*,8*,7*" MinHeight="25">
+              <StackPanel Grid.Column="0" Orientation="Horizontal">
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Count, StringFormat=' ({0})'}" IsVisible="{Binding IsGroup}" Foreground="{DynamicResource TextMutedBrush}" />
+              </StackPanel>
+              <TextBlock Grid.Column="1" Text="{Binding Protocol}" />
+              <TextBlock Grid.Column="2" Text="{Binding Local}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="3" Text="{Binding Remote}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="4" Text="{Binding StateText}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="5" Text="{Binding ProcessId}" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
+    <TextBlock Grid.Row="3" Margin="0,6" Text="{Binding SummaryText}" TextWrapping="Wrap" />
+  </Grid>
+</UserControl>
