@@ -66,6 +66,11 @@ public class NullSystemContextMenuService : ISystemContextMenuService
         return Task.FromResult(result);
     }
 
+    public void CloseNativeShellMenu()
+    {
+        // 留空：非 Windows 平台没有原生外壳菜单
+    }
+
     public IReadOnlyList<SystemContextMenuEntry> EnumerateShellMenu(IReadOnlyList<string> paths, bool isBackground)
     {
         // 留空：非 Windows 平台没有系统外壳菜单，网页端只显示本程序命令

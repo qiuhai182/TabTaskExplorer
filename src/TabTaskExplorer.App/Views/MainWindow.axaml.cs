@@ -248,6 +248,8 @@ public partial class MainWindow : Window
     /// <summary>按原因关闭当前右键菜单；没有菜单打开时不做任何事，避免日志与窗口操作空转。</summary>
     private void CloseContextMenuFor(string reason)
     {
+        // 原生菜单不属于 Avalonia 单例：无论自绘菜单是否打开，都向活动原生会话投递取消。
+        this.ViewModel?.SystemContextMenus.CloseNativeShellMenu();
         if (!ContextMenuSingleton.IsOpen)
         {
             return;

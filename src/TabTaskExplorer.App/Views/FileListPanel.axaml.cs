@@ -167,6 +167,24 @@ public partial class FileListPanel : UserControl
     /// <summary>空白处菜单命令：按大小排序。</summary>
     private const int BackgroundCommandSortSize = 0x8108;
 
+    /// <summary>条目菜单命令：在当前目录打开终端。</summary>
+    private const int RowCommandTerminal = 0x800C;
+
+    /// <summary>条目菜单命令：用 VS Code 打开。</summary>
+    private const int RowCommandVsCode = 0x800D;
+
+    /// <summary>空白处菜单命令：在当前目录打开终端。</summary>
+    private const int BackgroundCommandTerminal = 0x8109;
+
+    /// <summary>空白处菜单命令：用 VS Code 打开当前目录。</summary>
+    private const int BackgroundCommandVsCode = 0x810A;
+
+    /// <summary>原生菜单正在构建或显示：重复右键直接忽略，防止多张菜单叠加。</summary>
+    private bool nativeMenuActive;
+
+    /// <summary>最近一次指针按下时是否按住 Shift：ContextRequested 事件本身不携带修饰键。</summary>
+    private bool contextShiftPressed;
+
     /// <summary>解压菜单的适用扩展名（与压缩为菜单提供的压缩格式保持一致）。</summary>
     private static readonly string[] ArchiveExtensions = new string[]
     {
@@ -209,9 +227,10 @@ public partial class FileListPanel : UserControl
         DragDrop.AddDragOverHandler(this, this.OnListDragOver);
         DragDrop.AddDragLeaveHandler(this, this.OnListDragLeave);
         DragDrop.AddDropHandler(this, this.OnListDrop);
-        // 右键统一走下方既有的 Avalonia 自绘菜单（Option B）：不再拦截 ContextRequested 去弹原生菜单，
-        // 避免“原生菜单 + 应用内菜单”同时出现以及连续右键叠加多层窗口。
-        // 系统项与第三方扩展由 OnBackgroundMenuOpening / OnSystemMenuOpening 枚举后注入同一个菜单。
+        // 在隧道阶段拦截右键：本机目录改弹 Windows 原生 Shell 菜单；
+        // 远程、压缩包、此电脑根视图或原生构建失败时才放行/退回 Avalonia 菜单。
+        this.AddHandler(InputElement.ContextRequestedEvent, this.OnListContextRequested,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     /// <summary>文件视图键盘入口：快速预览、方向键、Home/End、F2、Delete、Ctrl+C/X/V/A；输入框内的按键不拦截。</summary>
@@ -685,6 +704,7 @@ public partial class FileListPanel : UserControl
     /// <summary>指针按下：XButton1/2 优先执行与 Alt+Left/Right 相同的后退/前进；无历史时不处理，保留系统默认。</summary>
     private void OnPointerPressedForDrag(object? sender, PointerPressedEventArgs e)
     {
+        this.contextShiftPressed = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         this.ClearDragPress();
         this.ClearBandPress();
         PointerPointProperties properties = e.GetCurrentPoint(this).Properties;
@@ -1429,6 +1449,12 @@ public partial class FileListPanel : UserControl
             // 非 Windows 平台或服务缺失：保持原有 Avalonia 菜单
             return;
         }
+        if (this.nativeMenuActive)
+        {
+            e.Handled = true;
+            UiLogger.Log("程序行为", "文件列表右键请求：已有原生菜单正在构建或显示，结果=忽略本次重复请求");
+            return;
+        }
         if (viewModel.FileSystemProvider is not DefaultFileSystemProvider)
         {
             UiLogger.Log("程序行为", "文件列表右键请求：当前目录=" + (viewModel.CurrentPath.Length == 0 ? "此电脑" : viewModel.CurrentPath)
@@ -1459,6 +1485,12 @@ public partial class FileListPanel : UserControl
         request.IsBackground = isBackground;
         request.ScreenX = screenPoint.X;
         request.ScreenY = screenPoint.Y;
+        request.ExtendedVerbs = this.contextShiftPressed;
+        request.CanRename = !isBackground;
+        if (topLevel is Avalonia.Controls.Window ownerWindow)
+        {
+            request.OwnerWindow = ownerWindow.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        }
         if (isBackground)
         {
             request.Paths.Add(viewModel.CurrentPath);
@@ -1472,7 +1504,9 @@ public partial class FileListPanel : UserControl
         }
         request.Commands.AddRange(this.BuildOwnContextCommands(viewModel, isBackground, contextRow, targets));
         this.systemMenuContextRow = contextRow;
-        // 先标记已处理，避免 Avalonia 自带的右键菜单与原生菜单同时弹出
+        // 先关闭可能已打开的 Avalonia 菜单并标记已处理，避免两张菜单同时弹出。
+        ContextMenuSingleton.CloseCurrent();
+        this.nativeMenuActive = true;
         e.Handled = true;
         UiLogger.Log("程序行为", "文件列表右键请求：落点=" + (isBackground ? "列表空白处" : "列表条目")
             + " 右键条目=" + (contextRow == null ? "无" : contextRow.FullPath)
@@ -1496,6 +1530,12 @@ public partial class FileListPanel : UserControl
         finally
         {
             UiWatchdog.LeaveStage("Shell 原生菜单");
+            this.nativeMenuActive = false;
+        }
+        if (result != null && result.SuppressFallback)
+        {
+            UiLogger.Log("程序行为", "文件列表右键请求：结果=忽略重复请求，不弹出降级菜单；说明=" + result.Message);
+            return;
         }
         if (result == null || !result.MenuShown)
         {
@@ -1509,10 +1549,33 @@ public partial class FileListPanel : UserControl
         {
             this.ExecuteOwnContextCommand(result.OwnCommandId, contextRow, targets, isBackground);
         }
+        else if (result.ShellCommandInvoked)
+        {
+            // 新建、删除、重命名、粘贴等命令可能改变磁盘；刷新所有显示同一目录的标签。
+            this.RefreshTabsForShellCommand(viewModel.CurrentPath);
+        }
         UiLogger.Log("程序行为", "文件列表右键请求结束：落点=" + (isBackground ? "列表空白处" : "列表条目")
             + " 原生菜单已显示=True 选择的本程序命令编号=" + result.OwnCommandId
             + " 系统或扩展命令已唤起=" + result.ShellCommandInvoked
             + " 说明=" + result.Message);
+    }
+
+    /// <summary>Shell 命令执行后刷新当前目录及其他同路径文件标签，保留远程与压缩包标签。</summary>
+    private void RefreshTabsForShellCommand(string currentPath)
+    {
+        if (this.MainViewModel == null || string.IsNullOrWhiteSpace(currentPath))
+        {
+            return;
+        }
+        foreach (object item in this.MainViewModel.Tabs)
+        {
+            if (item is FileTabViewModel tab
+                && tab.FileSystemProvider is DefaultFileSystemProvider
+                && string.Equals(tab.CurrentPath, currentPath, StringComparison.OrdinalIgnoreCase))
+            {
+                tab.Refresh();
+            }
+        }
     }
 
     /// <summary>弹出既有的 Avalonia 右键菜单（原生外壳菜单降级时使用）。</summary>
@@ -1538,33 +1601,32 @@ public partial class FileListPanel : UserControl
         List<NativeContextMenuCommand> commands = new List<NativeContextMenuCommand>();
         if (isBackground)
         {
-            bool hasDirectory = viewModel.CurrentPath.Length > 0;
-            AddNativeCommand(commands, BackgroundCommandRefresh, "刷新", true, false);
-            AddNativeCommand(commands, BackgroundCommandNavigateUp, "返回上一级", hasDirectory, false);
-            AddNativeCommand(commands, BackgroundCommandPaste, "粘贴", true, false);
-            AddNativeCommand(commands, BackgroundCommandNewFolder, "新建文件夹…", hasDirectory, false);
-            AddNativeSeparator(commands);
-            AddNativeCommand(commands, BackgroundCommandSortName, "按名称排序", true, false);
-            AddNativeCommand(commands, BackgroundCommandSortModified, "按修改日期排序", true, false);
-            AddNativeCommand(commands, BackgroundCommandSortType, "按类型排序", true, false);
-            AddNativeCommand(commands, BackgroundCommandSortSize, "按大小排序", true, false);
+            // 刷新、粘贴、新建、排序和查看已由 Shell 提供，这里只放本程序独有的导航与开发工具。
+            AddNativeCommand(commands, BackgroundCommandNavigateUp, "返回上一级",
+                viewModel.CurrentPath.Length > 0, false);
+            if (viewModel.CanOpenTerminal)
+            {
+                AddNativeCommand(commands, BackgroundCommandTerminal,
+                    string.IsNullOrWhiteSpace(viewModel.TerminalToolName)
+                        ? "在此处打开终端" : "在此处打开 " + viewModel.TerminalToolName, true, false);
+            }
+            if (viewModel.CanOpenVsCode)
+            {
+                AddNativeCommand(commands, BackgroundCommandVsCode, "用 VS Code 打开当前目录", true, false);
+            }
             return commands;
         }
         bool single = targets.Count == 1;
         bool multiple = targets.Count > 1;
         string countSuffix = multiple ? "（" + targets.Count + " 项）" : string.Empty;
-        AddNativeCommand(commands, RowCommandOpen, "打开", single, true);
-        AddNativeCommand(commands, RowCommandOpenInNewTab, "在新标签打开", single, false);
-        AddNativeSeparator(commands);
-        AddNativeCommand(commands, RowCommandCopy, "复制" + countSuffix, targets.Count > 0, false);
-        AddNativeCommand(commands, RowCommandCut, "剪切" + countSuffix, targets.Count > 0, false);
-        AddNativeCommand(commands, RowCommandCopyPath, "复制完整路径", targets.Count > 0, false);
+        AddNativeCommand(commands, RowCommandOpenInNewTab, "在新标签打开",
+            single && targets[0].IsDirectory, false);
+        AddNativeCommand(commands, RowCommandCopyPath, "复制完整路径" + countSuffix,
+            targets.Count > 0, false);
         AddNativeSeparator(commands);
         AddNativeCommand(commands, RowCommandCompress, "压缩为…" + countSuffix, targets.Count > 0, false);
         bool canExtract = single && !targets[0].IsDirectory && IsArchiveFilePath(targets[0].FullPath);
         AddNativeCommand(commands, RowCommandExtract, "解压到…", canExtract, false);
-        AddNativeCommand(commands, RowCommandRename, "重命名", single, false);
-        AddNativeCommand(commands, RowCommandDelete, "删除" + countSuffix, targets.Count > 0, false);
         if (single && targets[0].IsDirectory)
         {
             AddNativeCommand(commands, RowCommandPasteToFolder, "粘贴到该文件夹", true, false);
@@ -1572,6 +1634,17 @@ public partial class FileListPanel : UserControl
         if (targets.Count == 2)
         {
             AddNativeCommand(commands, RowCommandCompare, "比较所选两项", true, false);
+        }
+        if (viewModel.CanOpenTerminal)
+        {
+            AddNativeCommand(commands, RowCommandTerminal,
+                string.IsNullOrWhiteSpace(viewModel.TerminalToolName)
+                    ? "在此处打开终端" : "在此处打开 " + viewModel.TerminalToolName, true, false);
+        }
+        if (viewModel.CanOpenVsCode)
+        {
+            AddNativeCommand(commands, RowCommandVsCode,
+                single && !targets[0].IsDirectory ? "用 VS Code 打开此文件" : "用 VS Code 打开", true, false);
         }
         return commands;
     }
@@ -1683,6 +1756,14 @@ public partial class FileListPanel : UserControl
                 break;
             case RowCommandCompare:
                 this.OnMenuCompareSelectionClick(senderItem, routedEventArgs);
+                break;
+            case RowCommandTerminal:
+            case BackgroundCommandTerminal:
+                this.OnMenuOpenTerminalClick(senderItem, routedEventArgs);
+                break;
+            case RowCommandVsCode:
+            case BackgroundCommandVsCode:
+                this.OnMenuOpenVsCodeClick(senderItem, routedEventArgs);
                 break;
             case BackgroundCommandRefresh:
                 this.OnBackgroundRefreshClick(null, routedEventArgs);

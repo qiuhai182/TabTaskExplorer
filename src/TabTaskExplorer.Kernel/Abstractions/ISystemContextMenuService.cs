@@ -69,6 +69,9 @@ public interface ISystemContextMenuService
     /// <returns>弹出结果；调用方据此执行本程序命令或判断是否已唤起系统命令。</returns>
     Task<NativeContextMenuResult> ShowNativeShellMenuAsync(NativeContextMenuRequest request);
 
+    /// <summary>请求关闭当前正在显示的原生外壳菜单；没有活动菜单时直接返回。</summary>
+    void CloseNativeShellMenu();
+
     /// <summary>
     /// 枚举指定目标（单个、多选或空白处）适用的系统外壳菜单层级：包含静态动词与第三方扩展，
     /// 保留禁用状态与子菜单结构，供网页端渲染树形菜单。平台不支持时返回空列表。

@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 
 namespace TabTaskExplorer.Kernel.Models;
 
@@ -41,7 +42,16 @@ public class NativeContextMenuRequest
     /// <summary>弹出位置（屏幕坐标，像素）。</summary>
     public int ScreenY { get; set; }
 
-    /// <summary>本程序命令列表，按传入顺序显示在系统项之前。</summary>
+    /// <summary>应用顶层窗口句柄；0 时由平台层取当前前台窗口。</summary>
+    public IntPtr OwnerWindow { get; set; }
+
+    /// <summary>是否按住 Shift 右键：为 true 时要求 Shell 显示扩展动词。</summary>
+    public bool ExtendedVerbs { get; set; }
+
+    /// <summary>是否支持应用内重命名：影响命名空间扩展是否加入重命名动词。</summary>
+    public bool CanRename { get; set; } = true;
+
+    /// <summary>本程序命令列表，按传入顺序放入系统项之后的 TabTaskExplorer 增强子菜单。</summary>
     public List<NativeContextMenuCommand> Commands { get; set; } = new List<NativeContextMenuCommand>();
 }
 
@@ -53,8 +63,11 @@ public class NativeContextMenuResult
     /// <summary>当前平台是否支持原生外壳右键菜单。</summary>
     public bool Supported { get; set; }
 
-    /// <summary>菜单是否成功弹出；为 false 时调用方应退回自有菜单。</summary>
+    /// <summary>菜单是否成功弹出；为 false 时调用方通常应退回自有菜单。</summary>
     public bool MenuShown { get; set; }
+
+    /// <summary>为 true 时本次请求已被另一个活动菜单处理，调用方不得再弹降级菜单。</summary>
+    public bool SuppressFallback { get; set; }
 
     /// <summary>用户选择的本程序命令编号；未选择本程序命令时为 -1。</summary>
     public int OwnCommandId { get; set; } = -1;

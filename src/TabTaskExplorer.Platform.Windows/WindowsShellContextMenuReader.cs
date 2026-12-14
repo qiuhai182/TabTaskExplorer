@@ -162,7 +162,16 @@ internal static class WindowsShellContextMenuReader
                 Guid contextMenuIid = typeof(IContextMenu).GUID;
                 IntPtr contextPointer;
                 IntPtr[] childPidls = new IntPtr[] { childPidl };
-                parentFolder.GetUIObjectOf(ownerWindow, 1, childPidls, ref contextMenuIid, 0, out contextPointer);
+                IntPtr pidlArray = Marshal.AllocHGlobal(IntPtr.Size);
+                try
+                {
+                    Marshal.WriteIntPtr(pidlArray, childPidl);
+                    parentFolder.GetUIObjectOf(ownerWindow, 1, pidlArray, ref contextMenuIid, 0, out contextPointer);
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(pidlArray);
+                }
                 contextMenu = ComInterfaceFromPointer<IContextMenu>(contextPointer);
             }
             if (contextMenu == null)
@@ -257,7 +266,16 @@ internal static class WindowsShellContextMenuReader
                 Guid contextMenuIid = typeof(IContextMenu).GUID;
                 IntPtr contextPointer;
                 IntPtr[] childPidls = new IntPtr[] { childPidl };
-                parentFolder.GetUIObjectOf(ownerWindow, 1, childPidls, ref contextMenuIid, 0, out contextPointer);
+                IntPtr pidlArray = Marshal.AllocHGlobal(IntPtr.Size);
+                try
+                {
+                    Marshal.WriteIntPtr(pidlArray, childPidl);
+                    parentFolder.GetUIObjectOf(ownerWindow, 1, pidlArray, ref contextMenuIid, 0, out contextPointer);
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(pidlArray);
+                }
                 contextMenu = ComInterfaceFromPointer<IContextMenu>(contextPointer);
             }
             if (contextMenu == null)
@@ -416,7 +434,20 @@ internal static class WindowsShellContextMenuReader
                 {
                     return result;
                 }
-                parentFolder.GetUIObjectOf(ownerWindow, (uint)childPidls.Count, childPidls.ToArray(), ref contextMenuIid, 0, out contextPointer);
+                IntPtr pidlArray = Marshal.AllocHGlobal(IntPtr.Size * childPidls.Count);
+                try
+                {
+                    for (int index = 0; index < childPidls.Count; index++)
+                    {
+                        Marshal.WriteIntPtr(pidlArray, index * IntPtr.Size, childPidls[index]);
+                    }
+                    parentFolder.GetUIObjectOf(ownerWindow, (uint)childPidls.Count, pidlArray,
+                        ref contextMenuIid, 0, out contextPointer);
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(pidlArray);
+                }
                 foreach (IntPtr freedPidl in allocated)
                 {
                     Marshal.FreeCoTaskMem(freedPidl);
@@ -578,7 +609,20 @@ internal static class WindowsShellContextMenuReader
                 {
                     return false;
                 }
-                parentFolder.GetUIObjectOf(ownerWindow, (uint)childPidls.Count, childPidls.ToArray(), ref contextMenuIid, 0, out contextPointer);
+                IntPtr pidlArray = Marshal.AllocHGlobal(IntPtr.Size * childPidls.Count);
+                try
+                {
+                    for (int index = 0; index < childPidls.Count; index++)
+                    {
+                        Marshal.WriteIntPtr(pidlArray, index * IntPtr.Size, childPidls[index]);
+                    }
+                    parentFolder.GetUIObjectOf(ownerWindow, (uint)childPidls.Count, pidlArray,
+                        ref contextMenuIid, 0, out contextPointer);
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(pidlArray);
+                }
                 foreach (IntPtr freedPidl in allocated)
                 {
                     Marshal.FreeCoTaskMem(freedPidl);
@@ -1101,7 +1145,7 @@ internal static class WindowsShellContextMenuReader
         void GetAttributesOf();
 
         void GetUIObjectOf(IntPtr ownerWindow, uint itemCount,
-            [MarshalAs(UnmanagedType.LPArray)] IntPtr[] pidls, ref Guid riid, uint reserved, out IntPtr result);
+            IntPtr pidlArray, ref Guid riid, uint reserved, out IntPtr result);
     }
 
     /// <summary>系统外壳视图接口：只使用 GetItemObject 取空白处菜单。</summary>

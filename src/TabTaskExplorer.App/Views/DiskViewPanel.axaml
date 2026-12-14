@@ -70,7 +70,7 @@
           </StackPanel>
         </Button>
       </Grid>
-      <ListBox Grid.Row="1" ItemsSource="{Binding Rows}" Tapped="OnRowTapped">
+      <ListBox Grid.Row="1" x:Name="DiskListBox" ItemsSource="{Binding Rows}" Tapped="OnRowTapped">
         <ListBox.ContextMenu>
           <ContextMenu Opening="OnBackgroundMenuOpening">
             <MenuItem Header="刷新" Click="OnBackgroundRefreshClick" />

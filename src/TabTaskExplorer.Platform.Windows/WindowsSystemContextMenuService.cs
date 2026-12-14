@@ -205,6 +205,12 @@ public class WindowsSystemContextMenuService : ISystemContextMenuService
         return WindowsShellMenuPopup.ShowAsync(request);
     }
 
+    /// <summary>请求关闭当前原生菜单（主窗口失焦、移动或关闭时调用）。</summary>
+    public void CloseNativeShellMenu()
+    {
+        WindowsShellMenuPopup.CloseActive();
+    }
+
     /// <summary>网页端用：枚举多选 / 空白处的系统外壳菜单层级（保留禁用项与子菜单）。</summary>
     public IReadOnlyList<SystemContextMenuEntry> EnumerateShellMenu(IReadOnlyList<string> paths, bool isBackground)
     {

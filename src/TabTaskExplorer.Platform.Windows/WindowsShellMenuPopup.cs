@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -26,11 +27,20 @@ internal static class WindowsShellMenuPopup
     /// <summary>外壳菜单命令编号上界。</summary>
     private const int ShellCommandLast = 0x7FFF;
 
-    /// <summary>外壳菜单普通标志。</summary>
-    private const uint ContextMenuNormal = 0x00000000;
+    /// <summary>Shell 视图背景对象编号（SVGIO_BACKGROUND）。</summary>
+    private const uint ShellViewBackground = 0;
 
-    /// <summary>外壳菜单浏览模式标志（空白处菜单用）。</summary>
-    private const uint ContextMenuExplore = 0x00000004;
+    /// <summary>唤起命令时 ptInvoke 坐标有效。</summary>
+    private const int InvokeMaskPtInvoke = 0x20000000;
+
+    /// <summary>菜单项：级联子菜单。</summary>
+    private const uint MenuPopup = 0x00000010;
+
+    /// <summary>窗口消息：取消当前菜单模式。</summary>
+    private const uint WmCancelMode = 0x001F;
+
+    /// <summary>窗口消息：空消息，TrackPopupMenu 结束后用来修正前台激活状态。</summary>
+    private const uint WmNull = 0x0000;
 
     /// <summary>TrackPopupMenuEx：返回用户选择的命令编号而不是发送 WM_COMMAND。</summary>
     private const uint TrackPopupReturnCommand = 0x0100;
@@ -43,6 +53,9 @@ internal static class WindowsShellMenuPopup
 
     /// <summary>菜单项：分隔线。</summary>
     private const uint MenuSeparator = 0x00000800;
+
+    /// <summary>按位置读取/删除菜单项。</summary>
+    private const uint MenuByPosition = 0x00000400;
 
     /// <summary>菜单项：灰化不可用。</summary>
     private const uint MenuGrayed = 0x00000001;
@@ -77,9 +90,18 @@ internal static class WindowsShellMenuPopup
     /// <summary>窗口类是否已注册。</summary>
     private static bool ownerClassRegistered;
 
-    /// <summary>构建外壳菜单的等待上限（毫秒）：TortoiseGit / TortoiseSVN 等重型扩展首次初始化可能超过 1 秒，
-    /// 上限放宽到 2.5 秒；超时即降级回自有菜单，等待期间不占用界面线程。</summary>
-    private const int BuildTimeoutMilliseconds = 2500;
+    /// <summary>是否已按系统深色主题初始化原生菜单；只初始化一次。</summary>
+    private static bool menuThemeInitialized;
+
+    /// <summary>uxtheme!SetPreferredAppMode 的函数指针；系统不支持时为 Zero。</summary>
+    private static IntPtr setPreferredAppModePointer;
+
+    /// <summary>uxtheme!FlushMenuThemes 的函数指针；系统不支持时为 Zero。</summary>
+    private static IntPtr flushMenuThemesPointer;
+
+    /// <summary>构建外壳菜单的等待上限（毫秒）：TortoiseGit / TortoiseSVN 等重型扩展首次初始化可能超过 2.5 秒，
+    /// 上限设为 8 秒；超时即降级回自有菜单，等待期间不占用界面线程。</summary>
+    private const int BuildTimeoutMilliseconds = 8000;
 
     /// <summary>弹出原生外壳右键菜单；构建超时或失败时返回未弹出，由调用方退回自有菜单。</summary>
     public static async Task<NativeContextMenuResult> ShowAsync(NativeContextMenuRequest request)
@@ -93,6 +115,17 @@ internal static class WindowsShellMenuPopup
             return immediate;
         }
         MenuSession session = new MenuSession(request);
+        lock (SessionLock)
+        {
+            if (activeSession != null)
+            {
+                // 上一张菜单仍在构建或显示：本次请求直接吞掉，绝不能再弹一张降级菜单叠加。
+                immediate.SuppressFallback = true;
+                immediate.Message = "已有原生右键菜单正在构建或显示，本次重复请求已忽略";
+                return immediate;
+            }
+            activeSession = session;
+        }
         Thread worker = new Thread(session.Run);
         worker.SetApartmentState(ApartmentState.STA);
         worker.IsBackground = true;
@@ -104,6 +137,16 @@ internal static class WindowsShellMenuPopup
         {
             // 超时降级：让工作线程在显示菜单前自行放弃，避免再弹出一张菜单
             session.RequestCancel();
+            ReportBuildTimeout(request, session.BuildStage);
+            lock (SessionLock)
+            {
+                if (activeSession == session)
+                {
+                    // 本次会话已被调用方放弃：释放全局占用，允许降级菜单和后续右键；
+                    // 工作线程在真正显示前还会再次检查 cancelled，不会补弹原生菜单。
+                    activeSession = null;
+                }
+            }
             NativeContextMenuResult degraded = new NativeContextMenuResult();
             degraded.Supported = true;
             degraded.MenuShown = false;
@@ -119,6 +162,77 @@ internal static class WindowsShellMenuPopup
             return failed;
         }
         return await session.Completion;
+    }
+
+    /// <summary>关闭当前原生菜单：向其所有者窗口投递 WM_CANCELMODE，使 TrackPopupMenuEx 返回。</summary>
+    public static void CloseActive()
+    {
+        MenuSession? session;
+        lock (SessionLock)
+        {
+            session = activeSession;
+        }
+        session?.RequestClose();
+    }
+
+    /// <summary>按 Windows 应用深浅色设置初始化原生菜单主题；不支持的版本保持系统默认。</summary>
+    private static void InitializeMenuTheme()
+    {
+        try
+        {
+            using Microsoft.Win32.RegistryKey? key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            int light = key?.GetValue("AppsUseLightTheme", 1) is int value ? value : 1;
+            int mode = light > 0 ? 3 : 2; // 3=ForceLight，2=ForceDark；仅影响本进程的非客户区/菜单主题选择。
+            IntPtr uxTheme = GetModuleHandle("uxtheme.dll");
+            if (uxTheme == IntPtr.Zero)
+            {
+                uxTheme = LoadLibrary("uxtheme.dll");
+            }
+            if (uxTheme == IntPtr.Zero)
+            {
+                return;
+            }
+            if (setPreferredAppModePointer == IntPtr.Zero)
+            {
+                setPreferredAppModePointer = GetProcAddress(uxTheme, 135);
+            }
+            if (flushMenuThemesPointer == IntPtr.Zero)
+            {
+                flushMenuThemesPointer = GetProcAddress(uxTheme, 136);
+            }
+            if (setPreferredAppModePointer != IntPtr.Zero)
+            {
+                SetPreferredAppModeDelegate setMode =
+                    Marshal.GetDelegateForFunctionPointer<SetPreferredAppModeDelegate>(setPreferredAppModePointer);
+                setMode(mode);
+            }
+            if (flushMenuThemesPointer != IntPtr.Zero)
+            {
+                FlushMenuThemesDelegate flush =
+                    Marshal.GetDelegateForFunctionPointer<FlushMenuThemesDelegate>(flushMenuThemesPointer);
+                flush();
+            }
+            menuThemeInitialized = true;
+        }
+        catch (Exception)
+        {
+            // 未公开主题导出在不同 Windows 版本可能缺失或序号不同：失败时保持系统默认外观。
+        }
+    }
+
+    /// <summary>把原生菜单构建超时写入应用日志；未注入时仅写跟踪。</summary>
+    private static void ReportBuildTimeout(NativeContextMenuRequest request, string stage)
+    {
+        string message = "原生外壳菜单构建超时：上限=" + BuildTimeoutMilliseconds
+            + "ms 最后阶段=" + stage + " 目标数=" + request.Paths.Count
+            + " 空白处=" + request.IsBackground + "；本次不补弹原生菜单，调用方降级";
+        Action<string>? reporter = WindowsSystemContextMenuService.TimeoutReporter;
+        if (reporter != null)
+        {
+            try { reporter(message); } catch (Exception) { }
+        }
+        Trace.TraceWarning(message);
     }
 
     /// <summary>取本程序命令显示用的菜单标识：条目自带编号优先，否则按序号分配。</summary>
@@ -180,6 +294,8 @@ internal static class WindowsShellMenuPopup
 
         private volatile bool cancelled;
 
+        private volatile string buildStage = "初始化 COM";
+
         private IntPtr window;
 
         private IntPtr menu;
@@ -192,7 +308,15 @@ internal static class WindowsShellMenuPopup
 
         private IShellFolder? parentFolderObject;
 
+        private IShellView? shellViewObject;
+
+        /// <summary>应用真实顶层窗口，作为 Shell 命令与扩展对话框的 owner。</summary>
+        private IntPtr applicationOwnerWindow;
+
         private readonly List<IntPtr> allocatedPidls = new List<IntPtr>();
+
+        /// <summary>应用增强子菜单句柄；销毁顶层菜单时由系统一并释放，这里只保留用于显式清理。</summary>
+        private readonly List<IntPtr> ownedSubmenus = new List<IntPtr>();
 
         private readonly List<uint> ownMenuIds = new List<uint>();
 
@@ -201,6 +325,12 @@ internal static class WindowsShellMenuPopup
         public Task<NativeContextMenuResult> Completion
         {
             get { return this.completion.Task; }
+        }
+
+        /// <summary>当前构建阶段，仅供超时日志定位卡在哪个 COM 调用。</summary>
+        public string BuildStage
+        {
+            get { return this.buildStage; }
         }
 
         /// <summary>构建阶段是否已结束（成功或失败），用于在不阻塞界面线程的前提下等待。</summary>
@@ -226,13 +356,33 @@ internal static class WindowsShellMenuPopup
             this.cancelled = true;
         }
 
+        /// <summary>请求关闭已显示的菜单：向接收菜单消息的隐藏窗口投递取消模式消息。</summary>
+        public void RequestClose()
+        {
+            // 构建阶段收到关闭/失焦请求时，BuildMenu 完成后的 cancelled 检查会阻止补弹。
+            this.cancelled = true;
+            IntPtr target = this.window;
+            if (target != IntPtr.Zero)
+            {
+                PostMessage(target, WmCancelMode, IntPtr.Zero, IntPtr.Zero);
+            }
+        }
+
         /// <summary>工作线程主体：初始化 COM、构建菜单、显示菜单、唤起选择并清理。</summary>
         public void Run()
         {
             NativeContextMenuResult result = new NativeContextMenuResult();
             result.Supported = true;
-            int comResult = CoInitializeEx(IntPtr.Zero, 2);
+            int comResult = OleInitialize(IntPtr.Zero);
             bool comInitialized = comResult >= 0;
+            bool oleInitialized = comInitialized;
+            if (!comInitialized)
+            {
+                // 极少数环境 OleInitialize 失败时仍尝试 STA，避免整个右键功能不可用；
+                // 依赖 OLE 的扩展可能缺失，但至少普通文件菜单可显示。
+                comResult = CoInitializeEx(IntPtr.Zero, 2);
+                comInitialized = comResult >= 0;
+            }
             try
             {
                 try
@@ -249,10 +399,6 @@ internal static class WindowsShellMenuPopup
                     this.completion.TrySetResult(result);
                     return;
                 }
-                lock (SessionLock)
-                {
-                    activeSession = this;
-                }
                 this.builtSignal.TrySetResult(true);
                 if (this.cancelled)
                 {
@@ -260,9 +406,19 @@ internal static class WindowsShellMenuPopup
                     this.completion.TrySetResult(result);
                     return;
                 }
+                IntPtr owner = this.request.OwnerWindow != IntPtr.Zero
+                    ? this.request.OwnerWindow : GetForegroundWindow();
+                if (owner != IntPtr.Zero)
+                {
+                    SetForegroundWindow(owner);
+                }
                 uint chosen = TrackPopupMenuEx(this.menu, TrackPopupReturnCommand | TrackPopupRightButton,
                     this.request.ScreenX, this.request.ScreenY, this.window, IntPtr.Zero);
                 result.MenuShown = true;
+                if (owner != IntPtr.Zero)
+                {
+                    PostMessage(owner, WmNull, IntPtr.Zero, IntPtr.Zero);
+                }
                 if (chosen == 0)
                 {
                     result.Message = "用户在原生菜单外取消，未执行任何命令";
@@ -310,7 +466,14 @@ internal static class WindowsShellMenuPopup
                 this.Cleanup();
                 if (comInitialized)
                 {
-                    CoUninitialize();
+                    if (oleInitialized)
+                    {
+                        OleUninitialize();
+                    }
+                    else
+                    {
+                        CoUninitialize();
+                    }
                 }
             }
         }
@@ -318,13 +481,17 @@ internal static class WindowsShellMenuPopup
         /// <summary>构建菜单：创建所有者窗口、取 IContextMenu、放入本程序命令并插入外壳菜单。</summary>
         private void BuildMenu()
         {
+            InitializeMenuTheme();
+            this.buildStage = "注册菜单所有者窗口";
             if (!EnsureOwnerClassRegistered())
             {
                 throw new InvalidOperationException("注册原生菜单所有者窗口类失败");
             }
+            this.applicationOwnerWindow = this.request.OwnerWindow != IntPtr.Zero
+                ? this.request.OwnerWindow : GetForegroundWindow();
             IntPtr instance = GetModuleHandle(null);
             this.window = CreateWindowEx(0, OwnerClassName, OwnerClassName, 0, 0, 0, 0, 0,
-                IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
+                this.applicationOwnerWindow, IntPtr.Zero, instance, IntPtr.Zero);
             if (this.window == IntPtr.Zero)
             {
                 throw new InvalidOperationException("创建原生菜单所有者窗口失败，错误码=" + Marshal.GetLastWin32Error());
@@ -347,15 +514,18 @@ internal static class WindowsShellMenuPopup
             {
                 throw new InvalidOperationException("创建弹出菜单失败，错误码=" + Marshal.GetLastWin32Error());
             }
-            this.AppendOwnCommands();
-            uint flags = this.request.IsBackground ? (ContextMenuNormal | ContextMenuExplore) : ContextMenuNormal;
-            uint insertIndex = (uint)(this.ownMenuIds.Count + (this.ownMenuIds.Count > 0 ? 1 : 0));
-            int queryResult = this.contextMenu.QueryContextMenu(this.menu, insertIndex,
+            uint flags = WindowsShellMenuQueryFlags.Resolve(this.request.IsBackground,
+                this.request.CanRename, this.request.ExtendedVerbs);
+            // 必须从位置 0 构建 Shell 菜单：应用项只能在全部 Shell 项之后追加，
+            // 否则 Shell 返回的命令 offset 与实际菜单项位置不一致，可能唤起错误动词。
+            this.buildStage = "QueryContextMenu 构建系统菜单项";
+            int queryResult = this.contextMenu.QueryContextMenu(this.menu, 0,
                 (uint)ShellCommandFirst, (uint)ShellCommandLast, flags);
             if (queryResult < 0)
             {
                 throw new InvalidOperationException("系统外壳构建右键菜单失败，错误码=" + queryResult);
             }
+            this.AppendOwnCommands();
         }
 
         /// <summary>条目菜单：同一目录下的全部选中项一起取 IContextMenu，批量扩展命令据此处理完整选择。</summary>
@@ -428,13 +598,25 @@ internal static class WindowsShellMenuPopup
                 throw new InvalidOperationException("取父目录外壳接口失败");
             }
             Guid contextMenuIid = typeof(IContextMenu).GUID;
-            int objectResult = this.parentFolderObject.GetUIObjectOf(ownerWindow, (uint)childPidls.Count,
-                childPidls.ToArray(), ref contextMenuIid, 0, out IntPtr contextPointer);
-            if (objectResult != 0 || contextPointer == IntPtr.Zero)
+            IntPtr pidlArray = Marshal.AllocHGlobal(IntPtr.Size * childPidls.Count);
+            try
             {
-                throw new InvalidOperationException("取条目右键菜单接口失败，错误码=" + objectResult);
+                for (int index = 0; index < childPidls.Count; index++)
+                {
+                    Marshal.WriteIntPtr(pidlArray, index * IntPtr.Size, childPidls[index]);
+                }
+                int objectResult = this.parentFolderObject.GetUIObjectOf(ownerWindow, (uint)childPidls.Count,
+                    pidlArray, ref contextMenuIid, 0, out IntPtr contextPointer);
+                if (objectResult != 0 || contextPointer == IntPtr.Zero)
+                {
+                    throw new InvalidOperationException("取条目右键菜单接口失败，错误码=" + objectResult);
+                }
+                this.AttachContextMenu(contextPointer);
             }
-            this.AttachContextMenu(contextPointer);
+            finally
+            {
+                Marshal.FreeHGlobal(pidlArray);
+            }
         }
 
         /// <summary>空白处菜单：取目录的 IShellFolder，再用 CreateViewObject 取文件夹背景右键菜单。</summary>
@@ -475,8 +657,29 @@ internal static class WindowsShellMenuPopup
                 throw new InvalidOperationException("目录外壳接口为空");
             }
             Guid contextMenuIid = typeof(IContextMenu).GUID;
+            Guid shellViewIid = typeof(IShellView).GUID;
             IntPtr contextPointer = IntPtr.Zero;
-            folder.CreateViewObject(ownerWindow, ref contextMenuIid, out contextPointer);
+            IntPtr viewPointer = IntPtr.Zero;
+            folder.CreateViewObject(ownerWindow, ref shellViewIid, out viewPointer);
+            if (viewPointer != IntPtr.Zero)
+            {
+                this.shellViewObject = GetInterface<IShellView>(viewPointer);
+                Marshal.Release(viewPointer);
+                if (this.shellViewObject != null)
+                {
+                    int itemResult = this.shellViewObject.GetItemObject(ShellViewBackground,
+                        ref contextMenuIid, out contextPointer);
+                    if (itemResult != 0)
+                    {
+                        contextPointer = IntPtr.Zero;
+                    }
+                }
+            }
+            if (contextPointer == IntPtr.Zero)
+            {
+                // 某些命名空间不实现 IShellView；保留直接 CreateViewObject 的降级路径。
+                folder.CreateViewObject(ownerWindow, ref contextMenuIid, out contextPointer);
+            }
             ReleaseComObject(folder);
             if (contextPointer == IntPtr.Zero)
             {
@@ -498,34 +701,68 @@ internal static class WindowsShellMenuPopup
             Marshal.Release(contextPointer);
         }
 
-        /// <summary>把本程序命令按传入顺序放进菜单顶部，末尾补一条分隔线把两者分开。</summary>
+        /// <summary>
+        /// 在全部 Shell 项之后追加分隔线与 TabTaskExplorer 增强子菜单。
+        /// 应用命令使用独立的顺序编号，选择后再映射回上层固定命令号，避免与 Shell offset 冲突。
+        /// </summary>
         private void AppendOwnCommands()
         {
+            if (this.request.Commands.Count == 0)
+            {
+                return;
+            }
+            int shellItemCount = GetMenuItemCount(this.menu);
+            while (shellItemCount > 0)
+            {
+                uint state = GetMenuState(this.menu, (uint)(shellItemCount - 1), MenuByPosition);
+                if ((state & MenuSeparator) == 0)
+                {
+                    break;
+                }
+                DeleteMenu(this.menu, (uint)(shellItemCount - 1), MenuByPosition);
+                shellItemCount--;
+            }
+            IntPtr ownMenu = CreatePopupMenu();
+            if (ownMenu == IntPtr.Zero)
+            {
+                return;
+            }
+            this.ownedSubmenus.Add(ownMenu);
+            bool hasCommand = false;
             foreach (NativeContextMenuCommand command in this.request.Commands)
             {
                 if (command.IsSeparator)
                 {
-                    AppendMenuW(this.menu, MenuSeparator, UIntPtr.Zero, null);
+                    if (hasCommand)
+                    {
+                        AppendMenuW(ownMenu, MenuSeparator, UIntPtr.Zero, null);
+                    }
                     continue;
                 }
-                uint menuId = OwnMenuId(command, this.ownMenuIds.Count);
+                uint menuId = (uint)(OwnCommandBase + this.ownCommands.Count);
                 uint flags = MenuString;
                 if (!command.IsEnabled)
                 {
                     flags |= MenuGrayed | MenuDisabled;
                 }
-                AppendMenuW(this.menu, flags, menuId, command.DisplayName);
+                AppendMenuW(ownMenu, flags, menuId, command.DisplayName);
                 this.ownMenuIds.Add(menuId);
                 this.ownCommands.Add(command);
+                hasCommand = true;
                 if (command.IsDefault)
                 {
-                    SetMenuDefaultItem(this.menu, menuId, 0);
+                    SetMenuDefaultItem(ownMenu, menuId, 0);
                 }
             }
-            if (this.ownMenuIds.Count > 0)
+            if (!hasCommand)
+            {
+                return;
+            }
+            if (shellItemCount > 0)
             {
                 AppendMenuW(this.menu, MenuSeparator, UIntPtr.Zero, null);
             }
+            AppendMenuW(this.menu, MenuPopup | MenuString, (UIntPtr)ownMenu, "TabTaskExplorer");
         }
 
         /// <summary>按命令偏移唤起外壳命令（静态动词或第三方扩展）。</summary>
@@ -537,7 +774,9 @@ internal static class WindowsShellMenuPopup
             }
             CMINVOKECOMMANDINFOEX info = new CMINVOKECOMMANDINFOEX();
             info.cbSize = Marshal.SizeOf<CMINVOKECOMMANDINFOEX>();
-            info.hwnd = GetForegroundWindow();
+            info.fMask = InvokeMaskPtInvoke;
+            info.hwnd = this.applicationOwnerWindow != IntPtr.Zero
+                ? this.applicationOwnerWindow : GetForegroundWindow();
             info.nShow = 1;
             GetCursorPos(out POINT point);
             info.ptInvokeX = point.X;
@@ -569,10 +808,12 @@ internal static class WindowsShellMenuPopup
             ReleaseComObject(this.contextMenu3);
             ReleaseComObject(this.contextMenu2);
             ReleaseComObject(this.contextMenu);
+            ReleaseComObject(this.shellViewObject);
             ReleaseComObject(this.parentFolderObject);
             this.contextMenu3 = null;
             this.contextMenu2 = null;
             this.contextMenu = null;
+            this.shellViewObject = null;
             this.parentFolderObject = null;
             foreach (IntPtr pidl in this.allocatedPidls)
             {
@@ -759,7 +1000,30 @@ internal static class WindowsShellMenuPopup
 
         [PreserveSig]
         int GetUIObjectOf(IntPtr ownerWindow, uint itemCount,
-            [MarshalAs(UnmanagedType.LPArray)] IntPtr[] pidls, ref Guid riid, uint reserved, out IntPtr result);
+            IntPtr pidlArray, ref Guid riid, uint reserved, out IntPtr result);
+    }
+
+    /// <summary>Shell 视图：只使用 GetItemObject 取背景菜单，前面的方法仅占据 COM vtable 槽位。</summary>
+    [ComImport]
+    [Guid("000214E3-0000-0000-C000-000000000046")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellView
+    {
+        void GetWindow();
+        void ContextSensitiveHelp();
+        void TranslateAccelerator();
+        void EnableModeless();
+        void UIActivate();
+        void Refresh();
+        void CreateViewWindow();
+        void DestroyViewWindow();
+        void GetCurrentInfo();
+        void AddPropertySheetPages();
+        void SaveViewState();
+        void SelectItem();
+
+        [PreserveSig]
+        int GetItemObject(uint item, ref Guid riid, out IntPtr result);
     }
 
     /// <summary>系统外壳右键菜单接口。</summary>
@@ -848,10 +1112,32 @@ internal static class WindowsShellMenuPopup
     private static extern bool SetMenuDefaultItem(IntPtr menuHandle, uint itemId, uint byPosition);
 
     [DllImport("user32.dll")]
+    private static extern int GetMenuItemCount(IntPtr menuHandle);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetMenuState(IntPtr menuHandle, uint itemId, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool DeleteMenu(IntPtr menuHandle, uint position, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("ole32.dll")]
+    private static extern int OleInitialize(IntPtr reserved);
+
+    [DllImport("ole32.dll")]
+    private static extern void OleUninitialize();
+
+    [DllImport("user32.dll")]
     private static extern uint TrackPopupMenuEx(IntPtr menuHandle, uint flags, int x, int y, IntPtr owner, IntPtr parameter);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(IntPtr window);
 
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT point);

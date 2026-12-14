@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -24,6 +25,19 @@ public partial class DiskViewPanel : UserControl
     /// <summary>当前系统菜单子项是否为空白处菜单。</summary>
     private bool systemMenuBackground;
 
+    private const int DiskRowOpenInNewTab = 0x8201;
+    private const int DiskRowCopyPath = 0x8202;
+    private const int DiskRowPasteToFolder = 0x8203;
+    private const int DiskRowPermanentDelete = 0x8204;
+    private const int DiskRowOpenInExplorer = 0x8205;
+    private const int DiskBackgroundNavigateUp = 0x8211;
+
+    /// <summary>原生菜单构建或显示中：忽略重复右键，避免双菜单。</summary>
+    private bool nativeMenuActive;
+
+    /// <summary>最近一次指针按下的 Shift 状态，用于请求 Shell 扩展动词。</summary>
+    private bool contextShiftPressed;
+
     public DiskViewPanel()
     {
         this.InitializeComponent();
@@ -37,6 +51,9 @@ public partial class DiskViewPanel : UserControl
         DragDrop.AddDragOverHandler(this, this.OnDiskDragOver);
         DragDrop.AddDragLeaveHandler(this, this.OnDiskDragLeave);
         DragDrop.AddDropHandler(this, this.OnDiskDrop);
+        // 仅列表区域接管为本机 Shell 原生菜单；矩形图的 ContextMenu 不经过此入口。
+        this.AddHandler(InputElement.ContextRequestedEvent, this.OnListContextRequested,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     /// <summary>拖拽起点行。</summary>
@@ -829,6 +846,7 @@ public partial class DiskViewPanel : UserControl
     /// <summary>按下时记录起点行与位置，供后续超过阈值时发起拖拽。</summary>
     private void OnPointerPressedForDrag(object? sender, PointerPressedEventArgs e)
     {
+        this.contextShiftPressed = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         this.dragRow = null;
         this.dragPressEvent = null;
         this.dragStarted = false;
@@ -1007,6 +1025,174 @@ public partial class DiskViewPanel : UserControl
             + " 拖放来源=" + (isInternal ? "本程序发起" : "外部程序拖入")
             + " 源条目数=" + sourcePaths.Count + " 成功条数=" + successCount + " 失败条数=" + failedCount
             + " 结果=已执行并刷新磁盘视图与文件夹视图");
+    }
+
+    /// <summary>磁盘列表右键：本机磁盘/目录/文件与空白处使用原生 Shell 菜单，其他区域保留 Avalonia 菜单。</summary>
+    private async void OnListContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        DiskViewPanelViewModel? viewModel = this.ViewModel;
+        ISystemContextMenuService? service = this.MainViewModel?.SystemContextMenus;
+        if (viewModel == null || service == null || !service.SupportsNativeShellMenu || !viewModel.IsListMode)
+        {
+            return;
+        }
+        if (e.Source is not Avalonia.Visual sourceVisual || !this.DiskListBox.IsVisualAncestorOf(sourceVisual))
+        {
+            // 矩形图和路径栏不接管。
+            return;
+        }
+        if (this.nativeMenuActive)
+        {
+            e.Handled = true;
+            return;
+        }
+        DiskRow? row = FindDiskRowFromSource(e.Source);
+        bool background = row == null;
+        string target = background ? (viewModel.RootPathInput ?? string.Empty) : row!.FullPath;
+        if (string.IsNullOrWhiteSpace(target) || (!background && !Directory.Exists(target) && !File.Exists(target)))
+        {
+            return;
+        }
+        Point point = e.TryGetPosition(this, out Point relative) ? relative : new Point(12, 12);
+        TopLevel? topLevel = TopLevel.GetTopLevel(this);
+        PixelPoint screen = topLevel == null
+            ? new PixelPoint((int)point.X, (int)point.Y) : topLevel.PointToScreen(point);
+        NativeContextMenuRequest request = new NativeContextMenuRequest
+        {
+            IsBackground = background,
+            ScreenX = screen.X,
+            ScreenY = screen.Y,
+            ExtendedVerbs = this.contextShiftPressed,
+            CanRename = !background,
+        };
+        request.Paths.Add(target);
+        if (topLevel is Window window)
+        {
+            request.OwnerWindow = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        }
+        if (background)
+        {
+            AddNativeCommand(request, DiskBackgroundNavigateUp, "返回上一级", true);
+        }
+        else
+        {
+            AddNativeCommand(request, DiskRowOpenInNewTab, "在新标签打开", row!.IsDirectory);
+            AddNativeCommand(request, DiskRowCopyPath, "复制路径", true);
+            if (row.IsDirectory)
+            {
+                AddNativeCommand(request, DiskRowPasteToFolder, "粘贴到该文件夹", true);
+            }
+            AddNativeCommand(request, DiskRowPermanentDelete, "永久删除…", true);
+            AddNativeCommand(request, DiskRowOpenInExplorer, "在资源管理器中定位", true);
+        }
+        this.systemMenuTargetPath = target;
+        this.systemMenuBackground = background;
+        ContextMenuSingleton.CloseCurrent();
+        this.nativeMenuActive = true;
+        e.Handled = true;
+        UiLogger.Log("磁盘视图", "请求原生外壳菜单：目标=" + target + " 落点=" + (background ? "空白处" : "条目")
+            + " 命令数=" + request.Commands.Count);
+        NativeContextMenuResult? result = null;
+        try
+        {
+            result = await service.ShowNativeShellMenuAsync(request);
+        }
+        catch (Exception error)
+        {
+            UiLogger.LogError("磁盘视图", "原生外壳菜单请求异常：目标=" + target, error);
+        }
+        finally
+        {
+            this.nativeMenuActive = false;
+        }
+        if (result != null && result.SuppressFallback)
+        {
+            return;
+        }
+        if (result == null || !result.MenuShown)
+        {
+            UiLogger.Log("磁盘视图", "原生外壳菜单未显示，降级到本程序菜单：原因=" + (result?.Message ?? "请求异常"));
+            this.OpenDiskFallbackMenu(row);
+            return;
+        }
+        if (result.OwnCommandId >= 0)
+        {
+            this.ExecuteDiskOwnCommand(result.OwnCommandId, row);
+        }
+        else if (result.ShellCommandInvoked)
+        {
+            string affected = background ? target : (Path.GetDirectoryName(target) ?? string.Empty);
+            if (affected.Length > 0)
+            {
+                viewModel.RefreshAfterChange(affected);
+                this.MainViewModel?.RefreshTabsAtPath(affected, null);
+            }
+        }
+    }
+
+    /// <summary>原生菜单不可用时打开原有 ListBox/行 ContextMenu。</summary>
+    private void OpenDiskFallbackMenu(DiskRow? row)
+    {
+        ContextMenu? menu = row == null ? this.DiskListBox.ContextMenu : null;
+        if (row != null)
+        {
+            if (this.DiskListBox.ContainerFromItem(row) is ListBoxItem item)
+            {
+                menu = (item.Content as Control)?.ContextMenu ?? item.ContextMenu;
+            }
+        }
+        if (menu == null)
+        {
+            UiLogger.Log("磁盘视图", "降级菜单打开失败：未找到原 ContextMenu");
+            return;
+        }
+        Control? placement = row == null ? this.DiskListBox : this.DiskListBox.ContainerFromItem(row) as Control;
+        menu.Open(placement ?? (Control)this.DiskListBox);
+    }
+
+    /// <summary>执行磁盘增强组命令，复用现有菜单事件处理。</summary>
+    private void ExecuteDiskOwnCommand(int commandId, DiskRow? row)
+    {
+        if (commandId == DiskBackgroundNavigateUp)
+        {
+            this.OnBackgroundNavigateUpClick(null, new RoutedEventArgs());
+            return;
+        }
+        if (row == null)
+        {
+            return;
+        }
+        MenuItem item = new MenuItem { DataContext = row };
+        RoutedEventArgs args = new RoutedEventArgs();
+        switch (commandId)
+        {
+            case DiskRowOpenInNewTab:
+                this.OnMenuOpenInNewTabClick(item, args);
+                break;
+            case DiskRowCopyPath:
+                this.OnMenuCopyPathClick(item, args);
+                break;
+            case DiskRowPasteToFolder:
+                this.OnMenuPasteToRowClick(item, args);
+                break;
+            case DiskRowPermanentDelete:
+                this.OnMenuDeletePermanentlyClick(item, args);
+                break;
+            case DiskRowOpenInExplorer:
+                this.OnMenuOpenInExplorerClick(item, args);
+                break;
+        }
+    }
+
+    /// <summary>向磁盘原生增强组添加一个命令。</summary>
+    private static void AddNativeCommand(NativeContextMenuRequest request, int id, string title, bool enabled)
+    {
+        request.Commands.Add(new NativeContextMenuCommand
+        {
+            CommandId = id,
+            DisplayName = title,
+            IsEnabled = enabled,
+        });
     }
 
     /// <summary>从事件来源向上找到承载磁盘行的控件。</summary>

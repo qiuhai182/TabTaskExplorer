@@ -11,6 +11,20 @@ namespace TabTaskExplorer.Tests;
 public class SystemShellContextMenuTests
 {
     [Fact]
+    public void 原生菜单查询标志符合资源管理器落点与Shift扩展动词()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        Assert.Equal(0x00000004u, WindowsShellMenuQueryFlags.Resolve(true, true, false));
+        Assert.Equal(0x00000104u, WindowsShellMenuQueryFlags.Resolve(true, true, true));
+        Assert.Equal(0x00000094u, WindowsShellMenuQueryFlags.Resolve(false, true, false));
+        Assert.Equal(0x00000084u, WindowsShellMenuQueryFlags.Resolve(false, false, false));
+        Assert.Equal(0x00000194u, WindowsShellMenuQueryFlags.Resolve(false, true, true));
+    }
+
+    [Fact]
     public void 外壳实时菜单包含当前文件与文件夹的已启用项()
     {
         if (!OperatingSystem.IsWindows())
