@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Avalonia.Controls;
 using TabTaskExplorer.App.Services;
+using TabTaskExplorer.App.Services.Browser;
 using TabTaskExplorer.App.Services.Capture;
 using TabTaskExplorer.App.Services.Tasks;
 using TabTaskExplorer.Kernel.Abstractions;
@@ -39,6 +40,25 @@ public class QuickAccessItem
     }
 }
 
+/// <summary>书签栏中的网页书签 / 文件夹条目（用于顶部混合书签栏）。</summary>
+public class BrowserBookmarkItemViewModel
+{
+    /// <summary>显示名称。</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>网页地址（文件夹为空）。</summary>
+    public string Url { get; set; } = string.Empty;
+
+    /// <summary>是否为文件夹。</summary>
+    public bool IsFolder { get; set; }
+
+    /// <summary>文件夹标识。</summary>
+    public string FolderId { get; set; } = string.Empty;
+
+    /// <summary>子项（文件夹展开菜单使用）。</summary>
+    public ObservableCollection<BrowserBookmarkItemViewModel> Children { get; } = new ObservableCollection<BrowserBookmarkItemViewModel>();
+}
+
 /// <summary>
 /// 主窗口视图模型：混合标签页（文件浏览 / 任务看板）、侧边栏、书签栏、剪贴板与设置。
 /// </summary>
@@ -49,6 +69,13 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
 
     private readonly IServiceProvider services;
     private readonly AppSettingsStore settingsStore = new AppSettingsStore();
+
+    // 内置浏览器服务：书签库、平台能力、导入器、全局偏好与主题代理
+    private IBrowserBookmarkStore browserBookmarkStore = null!;
+    private IBrowserPlatformService browserPlatformService = null!;
+    private IBrowserBookmarkImporter browserBookmarkImporter = null!;
+    private BrowserPreferencesService browserPreferencesService = null!;
+    private BrowserThemeBroker browserThemeBroker = null!;
 
     /// <summary>桌面统一任务中心（本地复制/移动/删除）。</summary>
     private readonly FileTaskCenter fileTaskCenter = new FileTaskCenter();
@@ -77,6 +104,45 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
 
     /// <summary>应用设置（所有标签页共享同一份实例）。</summary>
     public AppSettings Settings { get; private set; }
+
+    /// <summary>浏览器全局偏好服务（禁图、广告拦截、搜索、阅读字号）。</summary>
+    public BrowserPreferencesService BrowserPreferencesService
+    {
+        get { return this.browserPreferencesService; }
+    }
+
+    /// <summary>浏览器主题代理（程序主题切换时广播给网页会话）。</summary>
+    public BrowserThemeBroker BrowserThemeBroker
+    {
+        get { return this.browserThemeBroker; }
+    }
+
+    /// <summary>网页书签库。</summary>
+    public IBrowserBookmarkStore BrowserBookmarkStore
+    {
+        get { return this.browserBookmarkStore; }
+    }
+
+    /// <summary>Edge/Chrome 书签导入器。</summary>
+    public IBrowserBookmarkImporter BrowserBookmarkImporter
+    {
+        get { return this.browserBookmarkImporter; }
+    }
+
+    /// <summary>浏览器平台服务（运行时检测、外部打开）。</summary>
+    public IBrowserPlatformService BrowserPlatformService
+    {
+        get { return this.browserPlatformService; }
+    }
+
+    /// <summary>顶部书签栏的网页书签条目（与本地快捷访问并列展示）。</summary>
+    public ObservableCollection<BrowserBookmarkItemViewModel> BrowserBookmarkBarItems { get; } = new ObservableCollection<BrowserBookmarkItemViewModel>();
+
+    /// <summary>顶部书签栏是否可见：资源管理器模式且设置开启。</summary>
+    public bool IsBookmarkBarVisible
+    {
+        get { return this.IsExplorerMode && this.ShowBookmarkBar; }
+    }
 
     /// <summary>工具栏「粘贴」是否可用：只有剪贴板含文件 / 文件夹时启用，纯文本或图片为 false。</summary>
     public bool CanPasteFromClipboard
@@ -117,6 +183,7 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
             this.isIdeMode = value;
             this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(this.IsIdeMode)));
             this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExplorerMode)));
+            this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsBookmarkBarVisible)));
         }
     }
 
@@ -238,6 +305,7 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         {
             this.showBookmarkBar = value;
             this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowBookmarkBar)));
+            this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsBookmarkBarVisible)));
         }
     }
 
@@ -263,13 +331,29 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         this.captureCoordinator = services.GetRequiredService<CaptureCoordinator>();
         this.customStartupService = new CustomStartupService(this.Settings, this.settingsStore);
         this.IdeShell = new IdeShellViewModel(this.Settings, services);
+        this.InitializeBrowserServices(services);
         this.FillThisPcItems();
         this.FillQuickAccessItems();
+        this.RefreshBrowserBookmarks();
         this.SyncViewSettings();
         this.ApplySavedTheme();
 
-        // 恢复上次关闭的标签页（需在设置中开启）
-        if (this.Settings.RestoreLastTabs && this.Settings.OpenTabPaths.Count > 0)
+        // 恢复上次关闭的标签页（需在设置中开启）：优先使用结构化位置，旧字段 OpenTabPaths 作为回退
+        if (this.Settings.RestoreLastTabs && this.Settings.OpenTabLocations.Count > 0)
+        {
+            foreach (BrowserSessionLocation location in this.Settings.OpenTabLocations)
+            {
+                if (location.IsUrl)
+                {
+                    this.AddWebTab(location.Value);
+                }
+                else
+                {
+                    this.AddTab(location.Value);
+                }
+            }
+        }
+        else if (this.Settings.RestoreLastTabs && this.Settings.OpenTabPaths.Count > 0)
         {
             foreach (string path in this.Settings.OpenTabPaths)
             {
@@ -302,8 +386,10 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         this.captureCoordinator = services.GetRequiredService<CaptureCoordinator>();
         this.customStartupService = new CustomStartupService(this.Settings, this.settingsStore);
         this.IdeShell = new IdeShellViewModel(this.Settings, services);
+        this.InitializeBrowserServices(services);
         this.FillThisPcItems();
         this.FillQuickAccessItems();
+        this.RefreshBrowserBookmarks();
         this.SyncViewSettings();
         this.ApplySavedTheme();
         this.StartClipboardAvailabilityWatcher();
@@ -516,20 +602,52 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         }
     }
 
-    /// <summary>按给定提供者创建文件标签并加入标签条。</summary>
-    private void CreateFileTab(IFileSystemProvider provider, string path,
+    /// <summary>按给定提供者创建位置标签（兼容文件标签，可在同一槽位切换网页模式）。</summary>
+    private LocationTabViewModel CreateLocationTab(IFileSystemProvider provider, string path,
         DiskScanService? scanService, IArchiveService archiveService)
     {
-        FileTabViewModel tab = new FileTabViewModel(provider, this.Settings, path, scanService, archiveService, this.settingsStore);
+        LocationTabViewModel tab = new LocationTabViewModel(provider, this.Settings, path, scanService, archiveService,
+            this.settingsStore,
+            locationTab => new BrowserTabViewModel(this.browserPreferencesService, this.browserThemeBroker, this.browserPlatformService),
+            () => this.Settings.Browser.SearchEngineUrl);
         tab.PathChanged += this.OnTabPathChanged;
         tab.ArchiveOpenRequested += this.OnArchiveOpenRequested;
         tab.MediaOpenRequested += this.OnMediaOpenRequested;
         tab.RetryTaskRequested = (workspaceId, taskId) => this.RetryFileTask(workspaceId, taskId);
+        return tab;
+    }
+
+    /// <summary>按给定提供者创建文件标签并加入标签条。</summary>
+    private void CreateFileTab(IFileSystemProvider provider, string path,
+        DiskScanService? scanService, IArchiveService archiveService)
+    {
+        LocationTabViewModel tab = this.CreateLocationTab(provider, path, scanService, archiveService);
         this.Tabs.Add(tab);
         this.SelectedTab = tab;
         string locationText = string.IsNullOrEmpty(path) ? "此电脑" : path;
         string kindText = provider is ArchiveFileSystemProvider ? "压缩包预览" : "文件";
         UiLogger.Log("程序行为", "新建" + kindText + "标签：路径=" + locationText + " 标签总数=" + this.Tabs.Count);
+    }
+
+    /// <summary>新建网页标签：创建一个空位置标签并进入网页模式；url 为空时显示空白起始页。</summary>
+    public void AddWebTab(string? url = null)
+    {
+        IFileSystemProvider provider = this.services.GetRequiredService<IFileSystemProvider>();
+        DiskScanService? scanService = this.services.GetService<DiskScanService>();
+        IArchiveService archiveService = this.services.GetRequiredService<IArchiveService>();
+        LocationTabViewModel tab = this.CreateLocationTab(provider, string.Empty, scanService, archiveService);
+        if (!string.IsNullOrWhiteSpace(url))
+        {
+            tab.EnterWebMode(url!);
+        }
+        else
+        {
+            tab.EnterWebTab();
+        }
+        this.Tabs.Add(tab);
+        this.SelectedTab = tab;
+        UiLogger.Log("程序行为", "新建网页标签：地址=" + (string.IsNullOrWhiteSpace(url) ? "空白起始页" : url)
+            + " 标签总数=" + this.Tabs.Count);
     }
 
     /// <summary>最近访问的路径（供地址栏"最近"下拉列表展示）。</summary>
@@ -2577,10 +2695,11 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         }
     }
 
-    /// <summary>保存全部窗口打开的标签页路径（任一窗口关闭时调用，跨窗口取并集避免丢标签）。</summary>
+    /// <summary>保存全部窗口打开的标签页位置（目录与网页混合；旧 OpenTabPaths 继续写目录以兼容旧版本）。</summary>
     public void SaveOpenTabs()
     {
         this.Settings.OpenTabPaths.Clear();
+        this.Settings.OpenTabLocations.Clear();
         foreach (Views.MainWindow window in WindowRegistry.GetAllWindows())
         {
             if (!(window.DataContext is MainWindowViewModel viewModel))
@@ -2589,14 +2708,37 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
             }
             foreach (object tab in viewModel.Tabs)
             {
-                if (tab is FileTabViewModel fileTab)
+                if (tab is LocationTabViewModel locationTab)
+                {
+                    BrowserSessionLocation location = locationTab.CurrentSessionLocation;
+                    if (location.IsUrl)
+                    {
+                        if (!string.IsNullOrWhiteSpace(location.Value))
+                        {
+                            this.Settings.OpenTabLocations.Add(location);
+                        }
+                        continue;
+                    }
+                    this.Settings.OpenTabPaths.Add(location.Value);
+                    if (!string.IsNullOrEmpty(location.Value))
+                    {
+                        this.Settings.OpenTabLocations.Add(location);
+                    }
+                }
+                else if (tab is FileTabViewModel fileTab)
                 {
                     this.Settings.OpenTabPaths.Add(fileTab.CurrentPath);
+                    this.Settings.OpenTabLocations.Add(new BrowserSessionLocation
+                    {
+                        Kind = BrowserSessionKinds.Path,
+                        Value = fileTab.CurrentPath,
+                    });
                 }
             }
         }
         this.settingsStore.Save(this.Settings);
-        UiLogger.Log("配置更改", "会话保存：记录打开的标签数量=" + this.Settings.OpenTabPaths.Count + " 参与保存的窗口数量=" + WindowRegistry.GetAllWindows().Count);
+        UiLogger.Log("配置更改", "会话保存：记录打开的标签数量=" + this.Settings.OpenTabPaths.Count
+            + " 结构化位置数=" + this.Settings.OpenTabLocations.Count + " 参与保存的窗口数量=" + WindowRegistry.GetAllWindows().Count);
     }
 
     /// <summary>接入网页端服务并按当前设置决定是否随程序启动。</summary>
@@ -3207,7 +3349,7 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
 
     /// <summary>
     /// 网页端显式复制：参数为可选文件路径列表（换行 / 竖线 / 分号分隔），留空复制最近一条产物；
-    /// 沿用 PNG + CF_DIBV5 + CF_DIB + 文件列表的双格式写入，不会由截图流程自动触发。
+    /// 沿用 PNG + CF_DIBV5 + CF_DIB + 文件列表的双格式写入，供网页端显式复制操作调用。
     /// </summary>
     private string CopyCaptureProductsFromWeb(string argument)
     {
@@ -4969,11 +5111,153 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         Avalonia.Application.Current!.RequestedThemeVariant = this.Settings.Theme == "Light"
             ? Avalonia.Styling.ThemeVariant.Light
             : Avalonia.Styling.ThemeVariant.Dark;
+        this.browserThemeBroker?.ApplyTheme(this.Settings.Theme);
         this.settingsStore.Save(this.Settings);
         if (previous != this.Settings.Theme)
         {
             UiLogger.Log("配置更改", "界面主题：原值=" + previous + " 新值=" + this.Settings.Theme);
         }
+    }
+
+    /// <summary>初始化内置浏览器相关服务与订阅。</summary>
+    private void InitializeBrowserServices(IServiceProvider services)
+    {
+        this.browserBookmarkStore = services.GetService<IBrowserBookmarkStore>() ?? new JsonBrowserBookmarkStore();
+        this.browserPlatformService = services.GetService<IBrowserPlatformService>() ?? new UnsupportedBrowserPlatformService();
+        this.browserBookmarkImporter = services.GetService<IBrowserBookmarkImporter>() ?? new UnsupportedBrowserBookmarkImporter();
+        this.browserPreferencesService = new BrowserPreferencesService(this.Settings, this.settingsStore);
+        this.browserThemeBroker = new BrowserThemeBroker();
+        this.browserThemeBroker.ApplyTheme(this.Settings.Theme);
+        this.browserBookmarkStore.Changed += this.OnBrowserBookmarksChanged;
+    }
+
+    private void OnBrowserBookmarksChanged(object? sender, EventArgs e)
+    {
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            this.RefreshBrowserBookmarks();
+            return;
+        }
+        Avalonia.Threading.Dispatcher.UIThread.Post(this.RefreshBrowserBookmarks);
+    }
+
+    /// <summary>按书签库重建顶部网页书签栏条目（文件夹保留层级，供菜单展开）。</summary>
+    public void RefreshBrowserBookmarks()
+    {
+        this.BrowserBookmarkBarItems.Clear();
+        try
+        {
+            IReadOnlyList<BrowserBookmarkFolder> folders = this.browserBookmarkStore.GetFolders();
+            IReadOnlyList<BrowserBookmark> bookmarks = this.browserBookmarkStore.GetBookmarks();
+            Dictionary<string, BrowserBookmarkFolder> folderById = new Dictionary<string, BrowserBookmarkFolder>(StringComparer.Ordinal);
+            foreach (BrowserBookmarkFolder folder in folders)
+            {
+                folderById[folder.Id] = folder;
+            }
+            List<BrowserBookmarkFolder> rootFolders = folders
+                .Where(folder => string.IsNullOrEmpty(folder.ParentId) || !folderById.ContainsKey(folder.ParentId))
+                .OrderBy(folder => folder.Order).ThenBy(folder => folder.Title, StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (BrowserBookmarkFolder folder in rootFolders)
+            {
+                this.BrowserBookmarkBarItems.Add(this.BuildBookmarkFolderItem(folder, folders, bookmarks, 0));
+            }
+            foreach (BrowserBookmark bookmark in bookmarks
+                .Where(item => string.IsNullOrEmpty(item.FolderId) || !folderById.ContainsKey(item.FolderId))
+                .OrderBy(item => item.Order).ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase))
+            {
+                this.BrowserBookmarkBarItems.Add(new BrowserBookmarkItemViewModel
+                {
+                    Name = string.IsNullOrWhiteSpace(bookmark.Title) ? bookmark.Url : bookmark.Title,
+                    Url = bookmark.Url,
+                    IsFolder = false,
+                });
+            }
+        }
+        catch (Exception error)
+        {
+            UiLogger.Log("书签", "读取网页书签失败：" + error.Message);
+        }
+        this.HasNoBookmarks = this.QuickAccessItems.Count == 0 && this.BrowserBookmarkBarItems.Count == 0;
+    }
+
+    private BrowserBookmarkItemViewModel BuildBookmarkFolderItem(BrowserBookmarkFolder folder,
+        IReadOnlyList<BrowserBookmarkFolder> allFolders, IReadOnlyList<BrowserBookmark> allBookmarks, int depth)
+    {
+        BrowserBookmarkItemViewModel item = new BrowserBookmarkItemViewModel
+        {
+            Name = folder.Title,
+            FolderId = folder.Id,
+            IsFolder = true,
+        };
+        if (depth >= 4)
+        {
+            return item;
+        }
+        foreach (BrowserBookmarkFolder childFolder in allFolders
+            .Where(candidate => string.Equals(candidate.ParentId, folder.Id, StringComparison.Ordinal))
+            .OrderBy(candidate => candidate.Order).ThenBy(candidate => candidate.Title, StringComparer.OrdinalIgnoreCase))
+        {
+            item.Children.Add(this.BuildBookmarkFolderItem(childFolder, allFolders, allBookmarks, depth + 1));
+        }
+        foreach (BrowserBookmark bookmark in allBookmarks
+            .Where(candidate => string.Equals(candidate.FolderId, folder.Id, StringComparison.Ordinal))
+            .OrderBy(candidate => candidate.Order).ThenBy(candidate => candidate.Title, StringComparer.OrdinalIgnoreCase))
+        {
+            item.Children.Add(new BrowserBookmarkItemViewModel
+            {
+                Name = string.IsNullOrWhiteSpace(bookmark.Title) ? bookmark.Url : bookmark.Title,
+                Url = bookmark.Url,
+                IsFolder = false,
+            });
+        }
+        return item;
+    }
+
+    /// <summary>判断 URL 是否已收藏到网页书签库。</summary>
+    public bool IsWebBookmarked(string url)
+    {
+        return this.browserBookmarkStore.ContainsUrl(url);
+    }
+
+    /// <summary>切换网页书签收藏状态，返回切换后是否已收藏。</summary>
+    public bool ToggleWebBookmark(string url, string title)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return false;
+        }
+        if (this.browserBookmarkStore.ContainsUrl(url))
+        {
+            this.browserBookmarkStore.RemoveBookmarkByUrl(url);
+            UiLogger.Log("书签", "取消网页收藏：地址=" + url);
+            return false;
+        }
+        BrowserBookmark? added = this.browserBookmarkStore.AddBookmark(title, url);
+        UiLogger.Log("书签", "新增网页收藏：地址=" + url + " 结果=" + (added != null ? "已收藏" : "地址无效未收藏"));
+        return added != null;
+    }
+
+    /// <summary>设置全局禁图偏好并持久化。</summary>
+    public void SetBlockImages(bool value)
+    {
+        this.browserPreferencesService.SetBlockImages(value);
+        UiLogger.Log("内置浏览器", "禁图开关：" + (value ? "开启" : "关闭"));
+    }
+
+    /// <summary>设置全局广告拦截偏好并持久化。</summary>
+    public void SetBlockAds(bool value)
+    {
+        this.browserPreferencesService.SetBlockAds(value);
+        UiLogger.Log("内置浏览器", "广告拦截开关：" + (value ? "开启" : "关闭"));
+    }
+
+    /// <summary>设置并持久化书签栏显示开关（复用 ShowBookmarkBar，同时驱动本地与网页书签区域）。</summary>
+    public void ApplyShowBookmarkBar(bool value)
+    {
+        this.Settings.ShowBookmarkBar = value;
+        this.ShowBookmarkBar = value;
+        this.settingsStore.Save(this.Settings);
+        UiLogger.Log("配置更改", "书签栏显示：" + (value ? "显示" : "隐藏"));
     }
 
     /// <summary>取标签标题：各标签视图模型都公开 Title属性，取不到时回退为"标签页"。</summary>
@@ -5168,7 +5452,7 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
             }
             this.QuickAccessItems.Add(new QuickAccessItem { Name = GetDisplayName(path), Path = path, IconCategory = FileIconCatalog.Folder });
         }
-        this.HasNoBookmarks = this.QuickAccessItems.Count == 0;
+        this.HasNoBookmarks = this.QuickAccessItems.Count == 0 && this.BrowserBookmarkBarItems.Count == 0;
     }
 
     /// <summary>按当前路径匹配侧边栏导航项：精确或前缀匹配（最长者胜，用于选中高亮联动）。</summary>

@@ -308,8 +308,8 @@
               <Button Content="自动查找" Click="OnClearFfmpegPathClick" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="18" Margin="0,6,0,0">
-              <CheckBox Content="允许快捷复制到剪贴板（不会自动复制）" IsChecked="{Binding CaptureCopyToClipboard, Mode=TwoWay}"
-                        ToolTip.Tip="截图不再自动写剪贴板；复制请使用截图录屏页产物历史的「复制选中到剪贴板」或「复制最近一张」" />
+              <CheckBox Content="普通截图后复制到剪贴板（默认开启）" IsChecked="{Binding CaptureCopyToClipboard, Mode=TwoWay}"
+                        ToolTip.Tip="普通截图保存后同时复制图片和文件；贴图截图与滚动长截图不受此开关影响" />
               <CheckBox Content="完成后自动打开产物文件夹标签" IsChecked="{Binding CaptureOpenFolderAfter, Mode=TwoWay}" />
               <CheckBox Content="截图后自动打开标注编辑器（默认关闭）" IsChecked="{Binding CaptureOpenEditorAfter, Mode=TwoWay}" />
               <CheckBox Content="截图与录屏包含鼠标指针" IsChecked="{Binding CaptureIncludeCursor, Mode=TwoWay}" />

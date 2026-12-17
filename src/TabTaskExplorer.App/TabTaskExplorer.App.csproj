@@ -33,6 +33,16 @@
     <EmbeddedResource Include="Assets\web\boot.js" LogicalName="web.boot.js" />
   </ItemGroup>
 
+  <!-- 内置浏览器资源：DarkReader（MIT）、Readability（Apache-2.0）、启动脚本、阅读模式脚本与样式。
+       全部预编译打包，日常构建不依赖 Node。 -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\browser\vendor\darkreader.js" LogicalName="browser.darkreader.js" />
+    <EmbeddedResource Include="Assets\browser\vendor\readability.js" LogicalName="browser.readability.js" />
+    <EmbeddedResource Include="Assets\browser\browser-bootstrap.js" LogicalName="browser.bootstrap.js" />
+    <EmbeddedResource Include="Assets\browser\reader.js" LogicalName="browser.reader.js" />
+    <EmbeddedResource Include="Assets\browser\reader.css" LogicalName="browser.reader.css" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\TabTaskExplorer.Kernel\TabTaskExplorer.Kernel.csproj" />
     <ProjectReference Include="..\TabTaskExplorer.Protocol.Ssh\TabTaskExplorer.Protocol.Ssh.csproj" />
@@ -46,6 +56,9 @@
     <PackageReference Include="Avalonia" Version="12.1.4" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
+    <!-- 内置浏览器：系统 WebView2 Evergreen 运行时 + 官方托管控制器（直挂 NativeControlHost）。
+         采用原生控制器而非 Avalonia.Controls.WebView 封装，原因是需要请求层拦截（禁图/广告）与完整脚本注入能力。 -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2478.35" />
     <PackageReference Include="FluentAvaloniaUI" Version="3.1.0" />
     <PackageReference Include="LibVLCSharp" Version="3.10.2" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.13" />

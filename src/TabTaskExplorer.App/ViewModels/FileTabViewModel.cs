@@ -75,13 +75,13 @@ public sealed class DevelopmentToolLaunchResult
 public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, ITabView
 {
     /// <summary>标签类型标识：文件列表。</summary>
-    public string Kind
+    public virtual string Kind
     {
         get { return TabKinds.File; }
     }
 
-    /// <summary>把文件列表状态写入网页端快照（桌面与网页共用）。</summary>
-    public void FillSnapshot(DebugTabState tabState)
+    /// <summary>把文件列表状态写入网页端快照（桌面与网页共用）；位置标签在网页模式改写为桌面专用状态。</summary>
+    public virtual void FillSnapshot(DebugTabState tabState)
     {
         TabSnapshotFiller.FillFile(this, tabState);
     }
@@ -400,10 +400,10 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     }
 
     /// <summary>当前目录完整路径，空字符串表示此电脑根视图。</summary>
-    public string CurrentPath
+    public virtual string CurrentPath
     {
         get { return this.currentPath; }
-        private set
+        protected set
         {
             this.currentPath = value;
             this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CurrentPath)));
@@ -429,14 +429,45 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     }
 
     /// <summary>标签标题：此电脑、本地磁盘或文件夹名称。</summary>
-    public string Title
+    public virtual string Title
     {
         get { return this.title; }
-        private set
+        protected set
         {
             this.title = value;
             this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Title)));
+            this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayTitle)));
         }
+    }
+
+    /// <summary>标签条统一显示的标题：网页模式为网页标题，目录模式为目录标题。</summary>
+    public virtual string DisplayTitle
+    {
+        get { return this.Title; }
+    }
+
+    /// <summary>当前标签是否处于网页模式（位置标签在网页模式覆盖为 true）。</summary>
+    public virtual bool IsWebMode
+    {
+        get { return false; }
+    }
+
+    /// <summary>当前标签是否处于目录模式。</summary>
+    public virtual bool IsFileMode
+    {
+        get { return !this.IsWebMode; }
+    }
+
+    /// <summary>当前位置文本：网页模式为完整 URL，目录模式为当前路径。</summary>
+    public virtual string LocationText
+    {
+        get { return this.CurrentPath; }
+    }
+
+    /// <summary>由派生类触发属性变更通知（事件只能在声明类内引发）。</summary>
+    protected void RaisePropertyChanged(string propertyName)
+    {
+        this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 
     /// <summary>搜索关键字，输入时即时过滤当前列表。</summary>
@@ -463,10 +494,10 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     }
 
     /// <summary>是否可以后退。</summary>
-    public bool CanGoBack
+    public virtual bool CanGoBack
     {
         get { return this.canGoBack; }
-        private set
+        protected set
         {
             this.canGoBack = value;
             this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanGoBack)));
@@ -474,10 +505,10 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     }
 
     /// <summary>是否可以前进。</summary>
-    public bool CanGoForward
+    public virtual bool CanGoForward
     {
         get { return this.canGoForward; }
-        private set
+        protected set
         {
             this.canGoForward = value;
             this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanGoForward)));
@@ -520,10 +551,10 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     }
 
     /// <summary>底部摘要文字：项目数量或提示信息。</summary>
-    public string SummaryText
+    public virtual string SummaryText
     {
         get { return this.summaryText; }
-        private set
+        protected set
         {
             this.summaryText = value;
             this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SummaryText)));
@@ -709,7 +740,7 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     }
 
     /// <summary>跳转到指定路径并记录历史。</summary>
-    public void OpenPath(string path)
+    public virtual void OpenPath(string path)
     {
         if (path == this.currentPath)
         {
@@ -722,7 +753,7 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     }
 
     /// <summary>后退到上一个路径。</summary>
-    public void GoBack()
+    public virtual void GoBack()
     {
         if (this.backStack.Count == 0)
         {
@@ -736,7 +767,7 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     }
 
     /// <summary>前进到下一个路径。</summary>
-    public void GoForward()
+    public virtual void GoForward()
     {
         if (this.forwardStack.Count == 0)
         {
@@ -1105,7 +1136,7 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     }
 
     /// <summary>按当前设置重新加载当前目录。</summary>
-    public void Refresh()
+    public virtual void Refresh()
     {
         this.LoadCore(this.currentPath, false);
     }
@@ -1426,19 +1457,96 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
                 }
             }
         }
-        // 本机文件一律交给系统默认程序打开（IDE 模式下的打开方式由 IDE 侧设置决定）
+        // 本机文件一律交给系统默认程序打开（IDE 模式下的打开方式由 IDE 侧设置决定）。
+        // 工作目录显式设为文件所在文件夹，保证批处理和程序里的相对路径、%CD% 与资源管理器双击一致。
         try
         {
-            ProcessStartInfo startInfo = new ProcessStartInfo();
-            startInfo.FileName = row.FullPath;
-            startInfo.UseShellExecute = true;
-            Process.Start(startInfo);
+            ShellLauncher.OpenFile(row.FullPath);
         }
         catch (Exception error)
         {
             this.SummaryText = "无法打开该文件：" + error.Message;
         }
     }
+
+    /// <summary>
+    /// 处理地址栏显式提交的本机路径或命令。
+    /// 现有目录仍走原导航；文件按双击规则打开；其余裸命令按 PATH/PATHEXT 启动。
+    /// 返回 false 表示输入不是可直接启动的目标，由调用方保留原目录导航行为。
+    /// </summary>
+    public bool TryOpenAddressInput(string? input, out string message)
+    {
+        message = string.Empty;
+        if (this.fileSystemProvider is not DefaultFileSystemProvider || string.IsNullOrWhiteSpace(input)
+            || CommandParser.LooksLikeUrl(input.Trim()))
+        {
+            return false;
+        }
+
+        string expandedInput = ShellLauncher.ExpandPath(input);
+        string baseDirectory = Directory.Exists(this.currentPath) ? this.currentPath : Environment.CurrentDirectory;
+        try
+        {
+            // 先按完整输入判断路径，保证含空格且未加引号的目录不会被误拆成命令和参数。
+            string fullInputPath = Path.IsPathFullyQualified(expandedInput)
+                ? expandedInput
+                : Path.GetFullPath(Path.Combine(baseDirectory, expandedInput));
+            if (Directory.Exists(fullInputPath))
+            {
+                this.OpenPath(expandedInput);
+                message = "已打开文件夹：" + expandedInput;
+                return true;
+            }
+            if (File.Exists(fullInputPath))
+            {
+                if (!ShellLauncher.IsProgramOrScript(fullInputPath))
+                {
+                    // 普通文档路径不属于本次命令启动范围，保持原地址栏行为。
+                    return false;
+                }
+
+                FileRow fileRow = new FileRow { FullPath = fullInputPath, IsDirectory = false };
+                this.OpenEntry(fileRow);
+                message = "已按双击规则请求打开程序或脚本：" + fullInputPath;
+                return true;
+            }
+        }
+        catch (ArgumentException)
+        {
+            // 含命令参数的输入不是合法路径，继续按命令拆分。
+        }
+        catch (NotSupportedException)
+        {
+            // 同上。
+        }
+
+        try
+        {
+            ShellLauncher.StartCommand(input, baseDirectory, out string resolvedFileName);
+            message = "已启动命令：" + resolvedFileName;
+            UiLogger.Log("导航行为", "地址栏启动命令：原始输入=" + input + " 解析目标=" + resolvedFileName
+                + " 工作目录=" + baseDirectory + " 结果=已启动");
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            // 找不到的带路径目标保持原有“当作路径跳转”的回退，不额外改变错误路径的处理。
+            return false;
+        }
+        catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 2 || error.NativeErrorCode == 3)
+        {
+            // ShellExecute 对未知裸命令同样返回“找不到文件”，此时保留原地址栏行为。
+            return false;
+        }
+        catch (Exception error)
+        {
+            message = "无法启动命令：" + error.Message;
+            this.SummaryText = message;
+            UiLogger.LogError("导航行为", "地址栏启动命令失败：输入=" + input + " 工作目录=" + baseDirectory, error);
+            return true;
+        }
+    }
+
     /// <summary>发出压缩包打开请求（无订阅方时静默忽略）。</summary>
     private void RaiseArchiveOpenRequested(string path)
     {
@@ -1996,7 +2104,7 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     }
 
     /// <summary>关闭标签钩子：停止在途的目录大小回填，释放共享计算订阅。</summary>
-    public void Close()
+    public virtual void Close()
     {
         this.CancelSizeBackfill();
         UiLogger.Log("文件标签", "关闭文件标签：路径=" + (string.IsNullOrEmpty(this.currentPath) ? "此电脑" : this.currentPath)

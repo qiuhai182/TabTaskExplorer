@@ -66,6 +66,27 @@
     <None Include="src\TabTaskExplorer.App\App.axaml.cs" />
     <None Include="src\TabTaskExplorer.App\app.manifest" />
     <None Include="src\TabTaskExplorer.App\Assets\app.ico" />
+    <None Include="src\TabTaskExplorer.App\Assets\browser\browser-bootstrap.js" />
+    <None Include="src\TabTaskExplorer.App\Assets\browser\reader.css" />
+    <None Include="src\TabTaskExplorer.App\Assets\browser\reader.js" />
+    <None Include="src\TabTaskExplorer.App\Assets\browser\vendor\darkreader.js" />
+    <None Include="src\TabTaskExplorer.App\Assets\browser\vendor\darkreader.LICENSE" />
+    <None Include="src\TabTaskExplorer.App\Assets\browser\vendor\readability.js" />
+    <None Include="src\TabTaskExplorer.App\Assets\browser\vendor\readability.LICENSE" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\bookmark_logo.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_close.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_default.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_max.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_min.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_recovery.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_restore.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_setting.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_Switch_Theme.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_tab_add.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_tab_close.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_toolbox.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\logo.png" />
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\separate.png" />
     <None Include="src\TabTaskExplorer.App\Assets\TabX\bookmark_logo.png" />
     <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_close.png" />
     <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_default.png" />
@@ -81,20 +102,6 @@
     <None Include="src\TabTaskExplorer.App\Assets\TabX\btn_view_tab.png" />
     <None Include="src\TabTaskExplorer.App\Assets\TabX\logo.png" />
     <None Include="src\TabTaskExplorer.App\Assets\TabX\separate.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\bookmark_logo.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_close.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_default.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_max.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_min.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_recovery.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_restore.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_setting.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_Switch_Theme.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_tab_add.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_tab_close.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_toolbox.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\logo.png" />
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\separate.png" />
     <None Include="src\TabTaskExplorer.App\Assets\web\actions.js" />
     <None Include="src\TabTaskExplorer.App\Assets\web\app.css" />
     <None Include="src\TabTaskExplorer.App\Assets\web\boot.js" />
@@ -110,6 +117,10 @@
     <None Include="src\TabTaskExplorer.App\Services\AppSettingsStore.cs" />
     <None Include="src\TabTaskExplorer.App\Services\AutoStartManager.cs" />
     <None Include="src\TabTaskExplorer.App\Services\AvaloniaSystemClipboardService.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Browser\BrowserAssetLoader.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Browser\BrowserPreferencesService.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Browser\BrowserScriptBridge.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\Browser\BrowserThemeBroker.cs" />
     <None Include="src\TabTaskExplorer.App\Services\Capture\AnnotationCanvas.cs" />
     <None Include="src\TabTaskExplorer.App\Services\Capture\AnnotationModel.cs" />
     <None Include="src\TabTaskExplorer.App\Services\Capture\AnnotationRenderer.cs" />
@@ -156,6 +167,7 @@
     <None Include="src\TabTaskExplorer.App\Services\UiLogger.cs" />
     <None Include="src\TabTaskExplorer.App\Services\UiWatchdog.cs" />
     <None Include="src\TabTaskExplorer.App\Services\WebAccessControl.cs" />
+    <None Include="src\TabTaskExplorer.App\Services\WebCleanupScanService.cs" />
     <None Include="src\TabTaskExplorer.App\Services\WebContextMenu.cs" />
     <None Include="src\TabTaskExplorer.App\Services\WebEventHub.cs" />
     <None Include="src\TabTaskExplorer.App\Services\WebPageHtml.cs" />
@@ -167,6 +179,7 @@
     <None Include="src\TabTaskExplorer.App\Services\WindowRegistry.cs" />
     <None Include="src\TabTaskExplorer.App\TabTaskExplorer.App.csproj" />
     <None Include="src\TabTaskExplorer.App\Themes\Tokens.axaml" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\BrowserTabViewModel.cs" />
     <None Include="src\TabTaskExplorer.App\ViewModels\CaptureTabViewModel.cs" />
     <None Include="src\TabTaskExplorer.App\ViewModels\CleanupCenterViewModel.cs" />
     <None Include="src\TabTaskExplorer.App\ViewModels\CommandPaletteViewModel.cs" />
@@ -179,6 +192,7 @@
     <None Include="src\TabTaskExplorer.App\ViewModels\FileTreeItemViewModel.cs" />
     <None Include="src\TabTaskExplorer.App\ViewModels\IdeEditorTabViewModel.cs" />
     <None Include="src\TabTaskExplorer.App\ViewModels\IdeShellViewModel.cs" />
+    <None Include="src\TabTaskExplorer.App\ViewModels\LocationTabViewModel.cs" />
     <None Include="src\TabTaskExplorer.App\ViewModels\MainWindowViewModel.cs" />
     <None Include="src\TabTaskExplorer.App\ViewModels\MediaPlaylistViewModel.cs" />
     <None Include="src\TabTaskExplorer.App\ViewModels\MediaTabViewModel.cs" />
@@ -194,6 +208,11 @@
     <None Include="src\TabTaskExplorer.App\Views\BarcodeResultWindow.axaml.cs" />
     <None Include="src\TabTaskExplorer.App\Views\BatchRenameDialog.axaml" />
     <None Include="src\TabTaskExplorer.App\Views\BatchRenameDialog.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\BrowserBookmarkImportDialog.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\BrowserBookmarkImportDialog.axaml.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\BrowserNativeWindow.cs" />
+    <None Include="src\TabTaskExplorer.App\Views\BrowserPanel.axaml" />
+    <None Include="src\TabTaskExplorer.App\Views\BrowserPanel.axaml.cs" />
     <None Include="src\TabTaskExplorer.App\Views\CaptureEditorWindow.axaml" />
     <None Include="src\TabTaskExplorer.App\Views\CaptureEditorWindow.axaml.cs" />
     <None Include="src\TabTaskExplorer.App\Views\CapturePanel.axaml" />
@@ -264,8 +283,12 @@
     <None Include="src\TabTaskExplorer.App\Views\VectorIconPaths.cs" />
     <None Include="src\TabTaskExplorer.App\Views\WorkspacePagePanel.axaml" />
     <None Include="src\TabTaskExplorer.App\Views\WorkspacePagePanel.axaml.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IAdBlockRuleMatcher.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Abstractions\IArchivePathAccess.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Abstractions\IArchiveService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IBrowserBookmarkImporter.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IBrowserBookmarkStore.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IBrowserPlatformService.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Abstractions\IClipboardImageWriter.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Abstractions\IConnectionStore.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Abstractions\IConnectivityTester.cs" />
@@ -309,6 +332,7 @@
     <None Include="src\TabTaskExplorer.Kernel\Models\ArchiveFormat.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Models\ArchiveOptions.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Models\ArchiveProgress.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Models\BrowserModels.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Models\CleanupModels.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Models\ClipboardContent.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Models\CommandPaletteModels.cs" />
@@ -341,6 +365,7 @@
     <None Include="src\TabTaskExplorer.Kernel\Models\TaskItem.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Models\TextFileContent.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Ocr\ITextRecognitionService.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\AdBlockRuleMatcher.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\AesGcmFileSecretProtector.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\AffinityMaskUtility.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\ArchiveFileSystemProvider.cs" />
@@ -350,8 +375,10 @@
     <None Include="src\TabTaskExplorer.Kernel\Services\ArchiveService.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\BatchRenamePlanner.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\BootSessionIdentifier.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\BrowserAddressClassifier.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\CaptureGeometry.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\CaptureToolRunner.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ChromiumBookmarksParser.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\CleanupPathPolicy.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\CleanupQuarantineService.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\CleanupRuleFactory.cs" />
@@ -372,6 +399,7 @@
     <None Include="src\TabTaskExplorer.Kernel\Services\FileSystemWalkSearchService.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\HostKeyExceptions.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\ImageOrientation.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\JsonBrowserBookmarkStore.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\KnownHostStore.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\ListTextPolicy.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\MultiSelectionSet.cs" />
@@ -400,6 +428,7 @@
     <None Include="src\TabTaskExplorer.Kernel\Services\SearchQueryParser.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\SelectPathCommandLine.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\SharpArchiveEngine.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\ShellLauncher.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\StartupImpactMatcher.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\StartupItemLauncher.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\SystemContextMenuPolicy.cs" />
@@ -411,6 +440,7 @@
     <None Include="src\TabTaskExplorer.Kernel\Services\TextFileCodec.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\TreemapLayout.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\TreeRowSorter.cs" />
+    <None Include="src\TabTaskExplorer.Kernel\Services\UnsupportedBrowserPlatformService.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Services\XshellSessionImporter.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Storage\JsonConnectionStore.cs" />
     <None Include="src\TabTaskExplorer.Kernel\Storage\JsonTaskStore.cs" />
@@ -436,10 +466,13 @@
     <None Include="src\TabTaskExplorer.Platform.MacOS\MacStartupItemProvider.cs" />
     <None Include="src\TabTaskExplorer.Platform.MacOS\MacSystemMetricsProvider.cs" />
     <None Include="src\TabTaskExplorer.Platform.MacOS\TabTaskExplorer.Platform.MacOS.csproj" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\AssemblyInfo.cs" />
     <None Include="src\TabTaskExplorer.Platform.Windows\EverythingIpcSearchService.cs" />
     <None Include="src\TabTaskExplorer.Platform.Windows\Ocr\WindowsOcrService.cs" />
     <None Include="src\TabTaskExplorer.Platform.Windows\ScrollStitcher.cs" />
     <None Include="src\TabTaskExplorer.Platform.Windows\TabTaskExplorer.Platform.Windows.csproj" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsBrowserBookmarkImporter.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsBrowserPlatformService.cs" />
     <None Include="src\TabTaskExplorer.Platform.Windows\WindowsCaptionHider.cs" />
     <None Include="src\TabTaskExplorer.Platform.Windows\WindowsCaptureCancelInput.cs" />
     <None Include="src\TabTaskExplorer.Platform.Windows\WindowsClipboardImageWriter.cs" />
@@ -462,6 +495,7 @@
     <None Include="src\TabTaskExplorer.Platform.Windows\WindowsSecretProtector.cs" />
     <None Include="src\TabTaskExplorer.Platform.Windows\WindowsShellContextMenuReader.cs" />
     <None Include="src\TabTaskExplorer.Platform.Windows\WindowsShellMenuPopup.cs" />
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsShellMenuQueryFlags.cs" />
     <None Include="src\TabTaskExplorer.Platform.Windows\WindowsStartupImpactProvider.cs" />
     <None Include="src\TabTaskExplorer.Platform.Windows\WindowsStartupItemProvider.cs" />
     <None Include="src\TabTaskExplorer.Platform.Windows\WindowsSystemContextMenuService.cs" />
@@ -490,6 +524,7 @@
     <None Include="src\TabTaskExplorer.Tests\DiagnosticsBundleTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\DirectoryCompareEngineTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\DiskScanServiceTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\EmbeddedBrowserTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\FileDropPolicyTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\FileNameEncodingConverterTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\FileOpenPolicyTests.cs" />
@@ -506,6 +541,7 @@
     <None Include="src\TabTaskExplorer.Tests\RemoteTransferJobTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\SelectPathCommandLineTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\SftpRemotePathTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\ShellLauncherTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\SshJumpChainTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\StartupImpactTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\StartupTests.cs" />
@@ -520,6 +556,7 @@
     <None Include="src\TabTaskExplorer.Tests\TreemapViewModelTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\TreeRowSorterTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\UiLoggerRotationTests.cs" />
+    <None Include="src\TabTaskExplorer.Tests\WebCleanupScanTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\WebSecurityTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\WindowsNetworkEndpointTests.cs" />
     <None Include="src\TabTaskExplorer.Tests\WindowsProcessControlTests.cs" />
@@ -537,7 +574,6 @@
     <None Include="TabTaskExplorer.vcxproj" />
     <None Include="TabTaskExplorer.vcxproj.filters" />
     <None Include="THIRD-PARTY-NOTICES.md" />
-    <None Include="upLoad.bat" />
     <None Include="tools\build_wrapper.cmd" />
     <None Include="tools\count-app-windows.ps1" />
     <None Include="tools\diagnose-taskbar.ps1" />
@@ -548,6 +584,7 @@
     <None Include="tools\rea\Start-Build.ps1" />
     <None Include="tools\rea\Start-Rea.ps1" />
     <None Include="tools\status\Build-StatusBoard.ps1" />
+    <None Include="upLoad.bat" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

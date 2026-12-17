@@ -39,10 +39,10 @@
                    VerticalAlignment="Center" FontSize="11" Opacity="0.7" />
       </StackPanel>
       <StackPanel Orientation="Horizontal" Spacing="18">
-        <CheckBox Content="截图后自动复制到剪贴板（已停用，复制请用产物历史按钮）"
+        <CheckBox Content="普通截图后复制到剪贴板（默认开启）"
                   IsChecked="{Binding Settings.CaptureCopyToClipboard, Mode=TwoWay}"
                   Click="OnCaptureOptionChanged"
-                  ToolTip.Tip="截图不再自动写剪贴板；需要复制时点击产物历史的「复制选中到剪贴板」或「复制最近一张」" />
+                  ToolTip.Tip="普通截图保存后同时复制图片和文件；关闭后仍可使用产物历史的「复制选中到剪贴板」或「复制最近一张」。贴图截图与滚动长截图不受此开关影响" />
         <CheckBox Content="完成后自动打开产物文件夹" IsChecked="{Binding Settings.CaptureOpenFolderAfter, Mode=TwoWay}"
                   Click="OnCaptureOptionChanged" />
         <CheckBox Content="截图后自动打开标注编辑器（默认关闭）" IsChecked="{Binding Settings.CaptureOpenEditorAfter, Mode=TwoWay}"
@@ -110,7 +110,7 @@
           <Button Content="复制选中到剪贴板" Click="OnCopySelectedClick"
                   ToolTip.Tip="按 Ctrl / Shift 多选后批量复制：同时写入 PNG、CF_DIBV5、CF_DIB 位图与全部文件路径" />
           <Button Content="复制最近一张" Click="OnCopyLatestClick"
-                  ToolTip.Tip="复制最新一条截图产物，不会自动复制" />
+                  ToolTip.Tip="复制最新一条截图产物" />
           <Button Content="打开产物文件夹" Click="OnOpenOutputFolderClick" />
           <Button Content="刷新" Click="OnRefreshHistoryClick" />
         </StackPanel>

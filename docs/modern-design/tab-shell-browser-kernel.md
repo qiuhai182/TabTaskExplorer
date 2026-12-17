@@ -15,7 +15,7 @@
 | 会话恢复 | `SaveOpenTabs`（`MainWindowViewModel.cs:1681`） | 半成品 | 只保存文件路径，不恢复搜索/比对/连接/IDE 等特殊标签 |
 | 浏览器镜像（Web UI） | `WebServiceHost.cs`、`WebWorkspace.cs`、`WebPageHtml.cs` | 半成品 | 桌面状态 1.5 秒轮询镜像；`WebPageHtml.cs:3370` `setInterval(refresh, 1500)` |
 | 标签类型契约 | `TabContract.cs:24-99` | 半成品 | 仅 `file/disk/process/search/board/connections/startup/compare` 可渲染；`media/capture/terminal/editor/transfer` 归为 `unknown` |
-| 内嵌浏览器标签 | 无 | 缺口 | `App.csproj` 无 WebView/CEF 依赖；当前“浏览器内核”仅指本机 Web 镜像，不是可导航网页的浏览器标签 |
+| 内嵌浏览器标签 | `LocationTabViewModel`、`BrowserTabViewModel`、`Views/BrowserPanel.axaml(.cs)`、`Assets/browser/*`、`Microsoft.Web.WebView2` | 已实现（Windows） | 按 `embedded-browser-plan.md` 落地：同一标签在目录与网页间切换，WebView2 直挂 Win32 子窗口；非 Windows 明确不可用可外部打开；网页快照仅暴露标题/URL/状态 |
 
 主要问题：
 
@@ -67,7 +67,7 @@
 
 - 标签预览缩略图（文件/媒体标签截屏缓存，200×120）。
 - 工作区（Workspace）：把一组标签 + 窗口布局保存为命名工作区，参考 VS Code Workspace。
-- 内嵌网页标签：仅 Windows 用 WebView2，macOS/Linux 用系统浏览器打开；定位为“网页预览”而非完整浏览器，避免跨平台不一致。
+- 内嵌网页标签：已按 `embedded-browser-plan.md` 落地（仅 Windows 用 WebView2，macOS/Linux 明确不可用并提供外部打开）。
 
 ### 不建议
 

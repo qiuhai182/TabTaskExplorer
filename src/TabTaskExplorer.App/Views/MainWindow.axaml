@@ -52,6 +52,7 @@
                   <Grid.ContextMenu>
                     <ContextMenu>
                       <MenuItem Header="新建标签" Click="OnTabMenuNewTab" />
+                      <MenuItem Header="新建网页标签" Click="OnTabMenuNewWebTab" />
                       <MenuItem Header="新建比对标签" Click="OnCompareClick" />
                       <MenuItem Header="复制当前标签" Click="OnTabMenuDuplicate" />
                       <MenuItem Header="添加到书签栏" Click="OnTabMenuAddToBookmarks" />
@@ -61,8 +62,13 @@
                       <MenuItem Header="粘贴" Click="OnTabMenuPasteClick" />
                     </ContextMenu>
                   </Grid.ContextMenu>
-                  <views:FileTypeIcon Grid.Column="0" Width="14" Height="14" Category="folder"
-                                     VerticalAlignment="Center" Margin="0,0,6,0" />
+                  <Panel Grid.Column="0" Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center">
+                    <views:FileTypeIcon Width="14" Height="14" Category="folder"
+                                       IsVisible="{Binding !IsWebMode}" />
+                    <views:VectorIcon Kind="globe" Width="14" Height="14" Thickness="1.5"
+                                      IsVisible="{Binding IsWebMode}"
+                                      IconBrush="{DynamicResource AccentGlyphBrush}" />
+                  </Panel>
                   <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" FontSize="12"
                              Foreground="{DynamicResource TextPrimaryBrush}" MaxWidth="246" TextTrimming="CharacterEllipsis" />
                   <Button Grid.Column="2" Width="18" Height="18" Padding="0" Background="Transparent"
@@ -80,7 +86,12 @@
           <Button Grid.Column="1" Classes="nav" Width="28" Height="28" Padding="0" Margin="2,0,6,0"
                   HorizontalAlignment="Left"
                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                  VerticalAlignment="Center" Click="OnNewTabClick" ToolTip.Tip="新建标签 (Ctrl+T)">
+                  VerticalAlignment="Center" Click="OnNewTabClick" ToolTip.Tip="新建标签 (Ctrl+T)，右键新建网页标签">
+            <Button.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="新建网页标签" Click="OnTabMenuNewWebTab" />
+              </ContextMenu>
+            </Button.ContextMenu>
             <views:VectorIcon Kind="plus" Width="14" Height="14" Thickness="1.7"
                               IconBrush="{DynamicResource TextMutedBrush}" />
           </Button>
@@ -167,9 +178,9 @@
       </Grid>
     </Border>
 
-    <!-- ===== 行 1：TabX 书签栏（快捷访问固定项） ===== -->
+    <!-- ===== 行 1：TabX 书签栏（本地快捷访问固定项 + 网页书签混合展示） ===== -->
     <Border Grid.Row="1" Background="{DynamicResource BookmarkBarBrush}" BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="0,0,0,1"
-            IsVisible="{Binding IsExplorerMode}">
+            IsVisible="{Binding IsBookmarkBarVisible}">
       <StackPanel Orientation="Horizontal" Spacing="4" Margin="8,2">
         <views:VectorIcon Kind="bookmark" Width="18" Height="18" Thickness="1.6"
                           IconBrush="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
@@ -204,6 +215,29 @@
                                     IconBrush="{DynamicResource TextMutedBrush}" />
                 </Button>
               </Panel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <!-- 网页书签：根书签直接显示为按钮，文件夹点击后以菜单展开层级 -->
+        <ItemsControl ItemsSource="{Binding BrowserBookmarkBarItems}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Classes="nav" Margin="0,0,2,0" Click="OnWebBookmarkItemClick">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <views:FileTypeIcon Width="14" Height="14" Category="folder"
+                                      IsVisible="{Binding IsFolder}" VerticalAlignment="Center" />
+                  <views:VectorIcon Kind="globe" Width="13" Height="13" Thickness="1.5"
+                                    IsVisible="{Binding !IsFolder}"
+                                    IconBrush="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontSize="12"
+                             Foreground="{DynamicResource TextPrimaryBrush}" MaxWidth="160" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Button>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
@@ -338,7 +372,7 @@
     </StackPanel>
 
     <!-- ===== 行 3：导航 + 可编辑地址栏（点击空白即编辑）+ 最近 / 刷新 / 收藏 + 搜索 ===== -->
-    <Grid Grid.Row="3" ColumnDefinitions="Auto,*,240" Margin="6,2,6,4" IsVisible="{Binding IsExplorerMode}">
+    <Grid Grid.Row="3" x:Name="AddressRow" ColumnDefinitions="Auto,*,240" Margin="6,2,6,4" IsVisible="{Binding IsExplorerMode}">
       <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2">
         <Button Classes="nav tool" Click="OnBackClick" ToolTip.Tip="后退">
           <views:VectorIcon Kind="back" Width="14" Height="14" Thickness="1.6" IconBrush="{DynamicResource TextMutedBrush}" />
@@ -346,13 +380,13 @@
         <Button Classes="nav tool" Click="OnForwardClick" ToolTip.Tip="前进">
           <views:VectorIcon Kind="forward" Width="14" Height="14" Thickness="1.6" IconBrush="{DynamicResource TextMutedBrush}" />
         </Button>
-        <Button Classes="nav tool" Click="OnUpClick" ToolTip.Tip="上一级">
+        <Button Grid.Column="0" x:Name="UpButton" Classes="nav tool" Click="OnUpClick" ToolTip.Tip="上一级">
           <views:VectorIcon Kind="up" Width="14" Height="14" Thickness="1.6" IconBrush="{DynamicResource TextMutedBrush}" />
         </Button>
       </StackPanel>
       <Border Grid.Column="1" x:Name="AddressBarBorder" Margin="6,0,0,0" Background="{DynamicResource ChromeBrush}" CornerRadius="3" MinHeight="30"
               BorderBrush="{DynamicResource AddressBarBorderBrush}" BorderThickness="1">
-        <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
           <Panel Grid.Column="0">
             <!-- 点击路径区空白处即进入编辑，无需专门按钮 -->
             <Button x:Name="AddressEditArea" Classes="nav" Background="Transparent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
@@ -384,8 +418,27 @@
           </Button>
           <Button Grid.Column="3" Classes="nav" Width="30"
                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                  Click="OnPinClick" ToolTip.Tip="收藏当前文件夹到书签">
+                  Click="OnPinClick" ToolTip.Tip="收藏当前文件夹 / 当前网页到书签">
             <views:VectorIcon Kind="bookmark" Width="14" Height="14" Thickness="1.6" IconBrush="{DynamicResource TextMutedBrush}" />
+          </Button>
+          <!-- 显示模式入口：网页 / 阅读 / 禁图 / 拦截广告 / 显示书签栏 / 导入书签 -->
+          <Button Grid.Column="4" x:Name="DisplayModeButton" Classes="nav" Width="30"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  ToolTip.Tip="网页显示模式与全局开关">
+            <views:VectorIcon Kind="sliders" Width="14" Height="14" Thickness="1.6" IconBrush="{DynamicResource TextMutedBrush}" />
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnDisplayModeMenuOpening">
+                <MenuItem x:Name="WebModeMenuItem" Header="网页模式" Click="OnWebModeMenuItemClick" />
+                <MenuItem x:Name="ReaderModeMenuItem" Header="阅读模式" Click="OnReaderModeMenuItemClick" />
+                <Separator />
+                <MenuItem x:Name="RestoreColorsMenuItem" Header="此页还原网页原色" Click="OnRestoreColorsMenuItemClick" />
+                <MenuItem x:Name="BlockImagesMenuItem" Header="不显示图片" ToggleType="CheckBox" Click="OnBlockImagesMenuItemClick" />
+                <MenuItem x:Name="BlockAdsMenuItem" Header="拦截广告" ToggleType="CheckBox" Click="OnBlockAdsMenuItemClick" />
+                <MenuItem x:Name="ShowBookmarkBarMenuItem" Header="显示书签栏" ToggleType="CheckBox" Click="OnShowBookmarkBarMenuItemClick" />
+                <Separator />
+                <MenuItem x:Name="ImportBookmarksMenuItem" Header="导入 Edge/Chrome 书签…" Click="OnImportBookmarksMenuItemClick" />
+              </MenuFlyout>
+            </Button.Flyout>
           </Button>
         </Grid>
       </Border>
@@ -573,9 +626,13 @@
         </ScrollViewer>
       </Border>
 
-      <!-- 内容区：随选中标签切换面板 -->
-      <ContentControl Grid.Column="1" Content="{Binding SelectedTab}">
+      <!-- 内容区：随选中标签切换面板；网页模式由 BrowserLayer 中保活的 BrowserPanel 覆盖 -->
+      <Panel Grid.Column="1">
+      <ContentControl Content="{Binding SelectedTab}">
         <ContentControl.DataTemplates>
+          <DataTemplate DataType="vm:LocationTabViewModel">
+            <views:FileListPanel IsVisible="{Binding IsFileMode}" />
+          </DataTemplate>
           <DataTemplate DataType="vm:FileTabViewModel">
             <views:FileListPanel />
           </DataTemplate>
@@ -623,6 +680,9 @@
           </DataTemplate>
         </ContentControl.DataTemplates>
       </ContentControl>
+      <!-- 网页内容宿主层：按网页会话缓存 BrowserPanel，切换标签时隐藏而不是销毁 -->
+      <Panel x:Name="BrowserLayer" IsVisible="False" />
+      </Panel>
     </Grid>
 
     <!-- IDE 模式工作区：资源树 + 编辑器标签 + 代码区 + 底部面板 -->

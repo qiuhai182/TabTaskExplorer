@@ -178,6 +178,11 @@ internal static class WindowsShellMenuPopup
     /// <summary>按 Windows 应用深浅色设置初始化原生菜单主题；不支持的版本保持系统默认。</summary>
     private static void InitializeMenuTheme()
     {
+        if (menuThemeInitialized)
+        {
+            return;
+        }
+
         try
         {
             using Microsoft.Win32.RegistryKey? key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
@@ -195,11 +200,11 @@ internal static class WindowsShellMenuPopup
             }
             if (setPreferredAppModePointer == IntPtr.Zero)
             {
-                setPreferredAppModePointer = GetProcAddress(uxTheme, 135);
+                setPreferredAppModePointer = GetProcAddress(uxTheme, new IntPtr(135));
             }
             if (flushMenuThemesPointer == IntPtr.Zero)
             {
-                flushMenuThemesPointer = GetProcAddress(uxTheme, 136);
+                flushMenuThemesPointer = GetProcAddress(uxTheme, new IntPtr(136));
             }
             if (setPreferredAppModePointer != IntPtr.Zero)
             {
@@ -497,6 +502,7 @@ internal static class WindowsShellMenuPopup
                 throw new InvalidOperationException("创建原生菜单所有者窗口失败，错误码=" + Marshal.GetLastWin32Error());
             }
             Guid shellFolderIid = typeof(IShellFolder).GUID;
+            this.buildStage = this.request.IsBackground ? "获取空白处外壳 IContextMenu" : "获取条目外壳 IContextMenu";
             if (this.request.IsBackground)
             {
                 this.CreateBackgroundContextMenu(this.window, shellFolderIid);
@@ -657,28 +663,31 @@ internal static class WindowsShellMenuPopup
                 throw new InvalidOperationException("目录外壳接口为空");
             }
             Guid contextMenuIid = typeof(IContextMenu).GUID;
-            Guid shellViewIid = typeof(IShellView).GUID;
             IntPtr contextPointer = IntPtr.Zero;
-            IntPtr viewPointer = IntPtr.Zero;
-            folder.CreateViewObject(ownerWindow, ref shellViewIid, out viewPointer);
-            if (viewPointer != IntPtr.Zero)
-            {
-                this.shellViewObject = GetInterface<IShellView>(viewPointer);
-                Marshal.Release(viewPointer);
-                if (this.shellViewObject != null)
-                {
-                    int itemResult = this.shellViewObject.GetItemObject(ShellViewBackground,
-                        ref contextMenuIid, out contextPointer);
-                    if (itemResult != 0)
-                    {
-                        contextPointer = IntPtr.Zero;
-                    }
-                }
-            }
+            this.buildStage = "CreateViewObject 构建空白处菜单";
+            // 与已通过多选/空白处验证的枚举读取器保持一致：未创建并 UIActivate 的 IShellView
+            // 不应作为首选，否则某些 Shell 视图会在 GetItemObject 内等待视图消息循环。
+            folder.CreateViewObject(ownerWindow, ref contextMenuIid, out contextPointer);
             if (contextPointer == IntPtr.Zero)
             {
-                // 某些命名空间不实现 IShellView；保留直接 CreateViewObject 的降级路径。
-                folder.CreateViewObject(ownerWindow, ref contextMenuIid, out contextPointer);
+                this.buildStage = "IShellView.GetItemObject 降级构建空白处菜单";
+                Guid shellViewIid = typeof(IShellView).GUID;
+                IntPtr viewPointer = IntPtr.Zero;
+                folder.CreateViewObject(ownerWindow, ref shellViewIid, out viewPointer);
+                if (viewPointer != IntPtr.Zero)
+                {
+                    this.shellViewObject = GetInterface<IShellView>(viewPointer);
+                    Marshal.Release(viewPointer);
+                    if (this.shellViewObject != null)
+                    {
+                        int itemResult = this.shellViewObject.GetItemObject(ShellViewBackground,
+                            ref contextMenuIid, out contextPointer);
+                        if (itemResult != 0)
+                        {
+                            contextPointer = IntPtr.Zero;
+                        }
+                    }
+                }
             }
             ReleaseComObject(folder);
             if (contextPointer == IntPtr.Zero)
@@ -1085,6 +1094,18 @@ internal static class WindowsShellMenuPopup
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandle(string? moduleName);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr LoadLibrary(string fileName);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
+    private static extern IntPtr GetProcAddress(IntPtr module, IntPtr procedureName);
+
+    /// <summary>uxtheme 未公开导出 135：设置进程首选应用主题模式。</summary>
+    private delegate int SetPreferredAppModeDelegate(int mode);
+
+    /// <summary>uxtheme 未公开导出 136：刷新菜单主题。</summary>
+    private delegate void FlushMenuThemesDelegate();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern ushort RegisterClassEx(ref WNDCLASSEX windowClass);

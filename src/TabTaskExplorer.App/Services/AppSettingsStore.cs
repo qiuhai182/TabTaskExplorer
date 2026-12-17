@@ -1,6 +1,7 @@
 ﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using TabTaskExplorer.App.Services.Browser;
 using TabTaskExplorer.Kernel.Media;
 using TabTaskExplorer.Kernel.Models;
 using TabTaskExplorer.Kernel.Services;
@@ -127,13 +128,16 @@ public class AppSettings
     public string CaptureSaveDirectory { get; set; } = string.Empty;
 
     /// <summary>
-    /// 截图完成后是否把图片写入系统剪贴板。默认关闭：截图一律不自动复制，复制改由产物历史与完成提示的显式按钮触发；
-    /// 该字段仅为兼容旧配置保留，截图流程不再依据它自动写剪贴板。
+    /// 普通截图完成后是否把图片与产物文件写入系统剪贴板。默认开启；
+    /// 关闭后仍可通过产物历史与完成提示的显式按钮复制。贴图截图与滚动长截图不受此开关影响。
     /// </summary>
-    public bool CaptureCopyToClipboard { get; set; } = false;
+    public bool CaptureCopyToClipboard { get; set; } = true;
 
-    /// <summary>是否已完成「截图不再默认复制到剪贴板」的旧配置迁移；只迁移一次。</summary>
+    /// <summary>旧版「截图不再默认复制」迁移标记，仅保留用于兼容旧配置。</summary>
     public bool CaptureClipboardDefaultMigrated { get; set; } = false;
+
+    /// <summary>是否已完成「恢复普通截图默认自动复制」的一次性迁移；之后用户手动关闭不再被覆盖。</summary>
+    public bool CaptureClipboardAutoCopyRestored { get; set; } = false;
 
     /// <summary>截图或录屏完成后是否自动打开产物文件夹标签页。</summary>
     public bool CaptureOpenFolderAfter { get; set; } = true;
@@ -356,6 +360,12 @@ public class AppSettings
 
     /// <summary>上次播放倍速（0.25 - 4.0）。</summary>
     public double MediaRate { get; set; } = 1.0;
+
+    /// <summary>内置浏览器偏好（搜索、禁图、广告拦截、阅读字号、规则文件）；旧配置缺失时自动补齐默认值。</summary>
+    public BrowserPreferences Browser { get; set; } = new BrowserPreferences();
+
+    /// <summary>结构化标签会话位置：目录与网页混合；为空时回退旧字段 <see cref="OpenTabPaths"/>。</summary>
+    public List<BrowserSessionLocation> OpenTabLocations { get; set; } = new List<BrowserSessionLocation>();
 }
 
 /// <summary>
@@ -396,6 +406,7 @@ public class AppSettingsStore
                     EnsureWebSettings(settings);
                     EnsureCustomStartupItems(settings);
                     EnsureCaptureClipboardDefault(settings);
+                    EnsureBrowserSettings(settings);
                     return settings;
                 }
             }
@@ -407,24 +418,74 @@ public class AppSettingsStore
         AppSettings fallback = new AppSettings();
         EnsureShortcuts(fallback);
         EnsureCaptureClipboardDefault(fallback);
+        EnsureBrowserSettings(fallback);
         return fallback;
     }
 
     /// <summary>
-    /// 把「截图后自动复制到剪贴板」迁移为新默认值（关闭）：旧配置里为 true 的用户同样改为 false，
-    /// 并写一条日志说明；只迁移一次，之后用户改回 true 也不会被再次覆盖。
+    /// 补齐浏览器设置：旧配置没有 Browser 节点时补默认值，非法搜索引擎/字号/规则路径自动修正；
+    /// 同时补齐结构化会话位置列表（旧字段 OpenTabPaths 保持原样）。
+    /// </summary>
+    public static void EnsureBrowserSettings(AppSettings settings)
+    {
+        if (settings == null)
+        {
+            return;
+        }
+        if (settings.Browser == null)
+        {
+            settings.Browser = new BrowserPreferences();
+        }
+        BrowserPreferences preferences = settings.Browser;
+        if (string.IsNullOrWhiteSpace(preferences.SearchEngineUrl))
+        {
+            preferences.SearchEngineUrl = BrowserAddressClassifier.DefaultSearchEngineUrl;
+        }
+        if (double.IsNaN(preferences.ReaderFontScale) || double.IsInfinity(preferences.ReaderFontScale))
+        {
+            preferences.ReaderFontScale = 1.0;
+        }
+        if (preferences.ReaderFontScale < 0.5)
+        {
+            preferences.ReaderFontScale = 0.5;
+        }
+        else if (preferences.ReaderFontScale > 2.5)
+        {
+            preferences.ReaderFontScale = 2.5;
+        }
+        if (preferences.RuleFilePath == null)
+        {
+            preferences.RuleFilePath = string.Empty;
+        }
+        if (settings.OpenTabLocations == null)
+        {
+            settings.OpenTabLocations = new List<BrowserSessionLocation>();
+        }
+        settings.OpenTabLocations.RemoveAll(item => item == null
+            || string.IsNullOrWhiteSpace(item.Value)
+            || (item.Kind != BrowserSessionKinds.Path && item.Kind != BrowserSessionKinds.Url));
+        if (settings.OpenTabPaths == null)
+        {
+            settings.OpenTabPaths = new List<string>();
+        }
+    }
+
+    /// <summary>
+    /// 一次性恢复普通截图默认自动复制：旧版本曾把已有配置统一迁移为关闭，
+    /// 因此这里只在新标记缺失时恢复为开启；之后用户手动关闭不会再被覆盖。
     /// </summary>
     private static void EnsureCaptureClipboardDefault(AppSettings settings)
     {
-        if (settings.CaptureClipboardDefaultMigrated)
+        if (settings.CaptureClipboardAutoCopyRestored)
         {
             return;
         }
         bool previousValue = settings.CaptureCopyToClipboard;
-        settings.CaptureCopyToClipboard = false;
+        settings.CaptureCopyToClipboard = true;
         settings.CaptureClipboardDefaultMigrated = true;
-        UiLogger.Log("配置迁移", "截图剪贴板默认值迁移：迁移前自动复制=" + (previousValue ? "开启" : "关闭")
-            + " 迁移后自动复制=关闭 说明=截图不再自动写剪贴板，复制改由产物历史与完成提示的显式按钮触发 结果=已迁移");
+        settings.CaptureClipboardAutoCopyRestored = true;
+        UiLogger.Log("配置迁移", "恢复普通截图默认自动复制：迁移前=" + (previousValue ? "开启" : "关闭")
+            + " 迁移后=开启 说明=仅影响普通截图主流程，不改变贴图截图与滚动长截图 结果=已迁移");
     }
 
     /// <summary>保存设置；写入失败时静默跳过，不影响主流程。桌面与网页端可能并发保存，用锁与临时文件替换避免半截 JSON。</summary>

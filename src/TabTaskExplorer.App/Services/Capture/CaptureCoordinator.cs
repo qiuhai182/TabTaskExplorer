@@ -372,7 +372,7 @@ public class CaptureCoordinator : IDisposable
         }
     }
 
-    /// <summary>执行一次截图：可选延迟、可选区域框选，保存后复制到剪贴板并按设置打开产物文件夹标签。</summary>
+    /// <summary>执行一次截图：可选延迟、可选区域框选，保存后按设置复制到剪贴板并打开产物文件夹标签。</summary>
     public async Task<CaptureOutcome> CaptureAsync(CaptureTarget target, int delaySeconds)
     {
         return await this.CaptureInternalAsync(target, CaptureArea.Empty, delaySeconds,
@@ -738,11 +738,13 @@ public class CaptureCoordinator : IDisposable
     }
 
     /// <summary>
-    /// 显式复制产物到剪贴板（用户点击按钮或网页端调用，绝不由截图流程自动触发）：
+    /// 复制产物到剪贴板：供用户显式操作，以及开启「截图后复制」时的普通截图主流程调用。
     /// 多选时一次写入全部文件路径，并把其中第一张图片写成 PNG / CF_DIBV5 / CF_DIB 位图。
     /// </summary>
-    public async Task<CaptureOutcome> CopyCaptureFilesToClipboardAsync(IReadOnlyList<string> filePaths, string sceneName)
+    public async Task<CaptureOutcome> CopyCaptureFilesToClipboardAsync(IReadOnlyList<string> filePaths,
+        string sceneName, bool explicitUserAction = true)
     {
+        string actionName = explicitUserAction ? "显式复制" : "自动复制";
         List<string> existingPaths = new List<string>();
         if (filePaths != null)
         {
@@ -756,7 +758,7 @@ public class CaptureCoordinator : IDisposable
         }
         if (existingPaths.Count == 0)
         {
-            UiLogger.Log("系统剪贴板", sceneName + "显式复制被拒绝：没有可复制的产物文件");
+            UiLogger.Log("系统剪贴板", sceneName + actionName + "被拒绝：没有可复制的产物文件");
             return CaptureOutcome.CreateFailure("没有可复制的产物文件");
         }
         string imagePath = string.Empty;
@@ -777,19 +779,19 @@ public class CaptureCoordinator : IDisposable
             {
                 byte[] imageBytes = await File.ReadAllBytesAsync(imagePath);
                 ClipboardImageWriteResult result = await this.clipboardImageWriter.WriteAsync(imageBytes, existingPaths);
-                UiLogger.Log("系统剪贴板", sceneName + "显式复制：图片=" + imagePath
+                UiLogger.Log("系统剪贴板", sceneName + actionName + "：图片=" + imagePath
                     + " 文件数量=" + existingPaths.Count + " 结果=" + (result.Success ? "成功" : "失败")
                     + " 明细=" + result.Detail);
                 copied = result.Success;
             }
             catch (Exception error)
             {
-                UiLogger.LogError("系统剪贴板", sceneName + "显式复制异常：图片=" + imagePath, error);
+                UiLogger.LogError("系统剪贴板", sceneName + actionName + "异常：图片=" + imagePath, error);
             }
         }
         else
         {
-            UiLogger.Log("系统剪贴板", sceneName + "显式复制：没有图片文件或平台不支持图片剪贴板 文件数量="
+            UiLogger.Log("系统剪贴板", sceneName + actionName + "：没有图片文件或平台不支持图片剪贴板 文件数量="
                 + existingPaths.Count + " 结果=回退为仅写文件路径");
         }
         if (!copied)
@@ -797,12 +799,12 @@ public class CaptureCoordinator : IDisposable
             try
             {
                 copied = await this.systemClipboardService.WriteAsync(existingPaths, false);
-                UiLogger.Log("系统剪贴板", sceneName + "显式复制回退为仅写文件路径：文件数量=" + existingPaths.Count
+                UiLogger.Log("系统剪贴板", sceneName + actionName + "回退为仅写文件路径：文件数量=" + existingPaths.Count
                     + " 结果=" + (copied ? "成功" : "失败"));
             }
             catch (Exception error)
             {
-                UiLogger.LogError("系统剪贴板", sceneName + "显式复制回退写文件路径异常：文件数量=" + existingPaths.Count, error);
+                UiLogger.LogError("系统剪贴板", sceneName + actionName + "回退写文件路径异常：文件数量=" + existingPaths.Count, error);
             }
         }
         if (!copied)
@@ -1022,7 +1024,7 @@ public class CaptureCoordinator : IDisposable
         return position;
     }
 
-    /// <summary>截图主流程：解析区域、调用平台截图、保存 PNG 并打开产物目录（不再自动写剪贴板）。</summary>
+    /// <summary>截图主流程：解析区域、调用平台截图、保存 PNG，按设置自动复制并打开产物目录。</summary>
     private async Task<CaptureOutcome> CaptureInternalAsync(CaptureTarget target, CaptureArea area,
         int delaySeconds, string captureMode, bool resetCancelTracking = true)
     {
@@ -1035,7 +1037,7 @@ public class CaptureCoordinator : IDisposable
             + " 指定区域=" + (area.IsValid ? area.ToString() : "未指定")
             + " 延迟秒数=" + delaySeconds
             + " 包含鼠标指针=" + mainViewModel.Settings.CaptureIncludeCursor
-            + " 自动复制到剪贴板=已停用（设置值=" + mainViewModel.Settings.CaptureCopyToClipboard + "）"
+            + " 截图后复制到剪贴板=" + mainViewModel.Settings.CaptureCopyToClipboard
             + " 完成后打开产物文件夹=" + mainViewModel.Settings.CaptureOpenFolderAfter);
         CaptureCancelSource cancelSource = await this.WaitForCancelablePhaseAsync(delaySeconds,
             captureMode, "延迟等待", resetCancelTracking);
@@ -1110,9 +1112,20 @@ public class CaptureCoordinator : IDisposable
             return this.CreateCaptureCancelOutcome(cancelSource, captureMode, "写入剪贴板前");
         }
 
-        UiLogger.Log("截图", "截图未自动写剪贴板：复制改由产物历史或完成提示的显式按钮触发 产物路径=" + screenshotPath);
+        bool copied = false;
+        if (mainViewModel.Settings.CaptureCopyToClipboard)
+        {
+            CaptureOutcome copyOutcome = await this.CopyCaptureFilesToClipboardAsync(
+                new string[] { screenshotPath }, captureMode, false);
+            copied = copyOutcome.Success;
+        }
+        else
+        {
+            UiLogger.Log("截图", "截图未自动写剪贴板：用户已关闭「普通截图后复制到剪贴板」 产物路径=" + screenshotPath);
+        }
 
-        CaptureOutcome outcome = CaptureOutcome.CreateSuccess(screenshotPath, "截图已保存：" + screenshotPath);
+        string message = "截图已保存：" + screenshotPath + (copied ? "（已复制到剪贴板）" : string.Empty);
+        CaptureOutcome outcome = CaptureOutcome.CreateSuccess(screenshotPath, message);
         this.CaptureFinished?.Invoke(outcome);
         if (mainViewModel.Settings.CaptureOpenFolderAfter)
         {
@@ -2254,7 +2267,7 @@ public class CaptureCoordinator : IDisposable
         this.settingsStore.Save(mainViewModel.Settings);
         UiLogger.Log("配置更改", "截图录屏设置已保存：原因=" + reason
             + " 保存目录=" + CapturePaths.ResolveOutputDirectory(mainViewModel.Settings)
-            + " 自动复制到剪贴板=已停用（设置值=" + mainViewModel.Settings.CaptureCopyToClipboard + "）"
+            + " 截图后复制到剪贴板=" + mainViewModel.Settings.CaptureCopyToClipboard
             + " 完成打开文件夹=" + mainViewModel.Settings.CaptureOpenFolderAfter
             + " 包含鼠标指针=" + mainViewModel.Settings.CaptureIncludeCursor
             + " 延迟秒数=" + mainViewModel.Settings.CaptureDelaySeconds

@@ -99,6 +99,17 @@ stop.bat         :: 停止应用（应用关闭即缩到托盘，故为强制结
 restart.bat      :: 重启应用
 ```
 
+### 在 Visual Studio 2013 中编译与启动（包装工程）
+
+VS2013 无法直接加载 .NET 10 的 SDK 风格 C# 项目，仓库根目录提供 Makefile 型 C++ 包装工程 `TabTaskExplorer.vcxproj`（已按目录建立筛选器，源码树完整可见）：
+
+1. 先安装 [.NET 10 SDK](https://dotnet.microsoft.com/download)（`dotnet` 在 PATH 中，或使用默认安装目录 `C:\Program Files\dotnet`）。
+2. 用 VS2013 打开 `TabTaskExplorer.sln`，平台选择 `Win32`（或 `x64`/`x86`，均映射到同一套构建脚本），配置选择 `Debug` 或 `Release`。
+3. 按 **F7 / Ctrl+Shift+B** 编译：VS2013 调用 `tools\build_wrapper.cmd`，内部执行 `dotnet build src\TabTaskExplorer.App\TabTaskExplorer.App.csproj -c <配置>`，错误与警告显示在 VS 输出窗口。
+4. 按 **F5**（或 Ctrl+F5）调试启动：先触发上述编译，成功后用 VS 原生调试器启动 `src\TabTaskExplorer.App\bin\<配置>\net10.0\TabTaskExplorer.exe`，工作目录为该输出目录。
+
+> 说明：VS2013 只能以原生调试器启动进程（可查看进程/模块/线程，不能命中断点调试 C# 托管代码）。如需 C# 断点调试，请使用 Visual Studio 2022+、VS Code 或 Rider 直接打开 `src\TabTaskExplorer.App\TabTaskExplorer.App.csproj`，或使用 `dotnet run`。运行中的应用会锁定 `bin\<配置>` 输出，重新编译前请先退出程序。
+
 ### 浏览器调试镜像
 
 应用启动时自动在 `http://127.0.0.1:15919/` 开启一个仅绑定本机回环地址的调试镜像服务：浏览器打开后看到的页面与程序界面**实时同构**（标签条、文件列表、任务看板、连接管理全部同步，1.5 秒刷新），点击镜像页中的标签还可以反向切换程序界面——借鉴 TabX Explorer 浏览器内核 UI 的调试体验。

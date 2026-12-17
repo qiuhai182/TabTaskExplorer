@@ -61,6 +61,7 @@ public partial class MainWindow : Window
     }
 
     private readonly List<ListBoxItem> tabHooked = new List<ListBoxItem>();
+    private readonly Dictionary<BrowserTabViewModel, BrowserPanel> browserPanels = new Dictionary<BrowserTabViewModel, BrowserPanel>();
     private FileTabViewModel? breadcrumbTab;
     private TaskCenterWindow? taskCenterWindow;
     private bool navSyncing;
@@ -281,6 +282,15 @@ public partial class MainWindow : Window
         this.AttachSelectedTabListener();
         this.RefreshBreadcrumbAndStatus();
         this.UpdateNavSelection();
+        viewModel.BrowserBookmarkStore.Changed -= this.OnBrowserBookmarkStoreChanged;
+        viewModel.BrowserBookmarkStore.Changed += this.OnBrowserBookmarkStoreChanged;
+        this.SyncBrowserPanels();
+        this.UpdateAddressBarMode();
+    }
+
+    private void OnBrowserBookmarkStoreChanged(object? sender, EventArgs e)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(this.UpdateBookmarkIndicator);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -311,6 +321,8 @@ public partial class MainWindow : Window
             this.AttachSelectedTabListener();
             this.RefreshBreadcrumbAndStatus();
             this.UpdateNavSelection();
+            this.SyncBrowserPanels();
+            this.UpdateAddressBarMode();
         }
     }
 
@@ -322,6 +334,8 @@ public partial class MainWindow : Window
             + " 标签条最大宽度=" + (int)this.TabStrip.MaxWidth + " 像素，新建标签按钮紧跟最后一个标签");
         this.RefreshBreadcrumbAndStatus();
         this.UpdateNavSelection();
+        this.SyncBrowserPanels();
+        this.UpdateAddressBarMode();
     }
 
     /// <summary>标签条宿主宽度变化时，限制标签条最大宽度，为紧跟其后的新建标签按钮预留位置。</summary>
@@ -1364,6 +1378,17 @@ public partial class MainWindow : Window
         {
             this.UpdateStatusCount();
         }
+        else if (e.PropertyName == nameof(LocationTabViewModel.IsWebMode)
+            || e.PropertyName == nameof(LocationTabViewModel.DisplayTitle)
+            || e.PropertyName == nameof(LocationTabViewModel.LocationText)
+            || e.PropertyName == nameof(LocationTabViewModel.SummaryText)
+            || e.PropertyName == nameof(LocationTabViewModel.Title))
+        {
+            this.RebuildBreadcrumb();
+            this.UpdateStatusCount();
+            this.SyncBrowserPanels();
+            this.UpdateAddressBarMode();
+        }
     }
 
     /// <summary>刷新面包屑与状态栏项目数。</summary>
@@ -1382,6 +1407,11 @@ public partial class MainWindow : Window
             this.StatusCountText.Text = "—";
             return;
         }
+        if (tab is LocationTabViewModel locationTab && locationTab.IsWebMode)
+        {
+            this.StatusCountText.Text = locationTab.SummaryText;
+            return;
+        }
         this.StatusCountText.Text = tab.VisibleRows.Count + " 个项目";
     }
 
@@ -1390,6 +1420,21 @@ public partial class MainWindow : Window
     {
         this.BreadcrumbPanel.Children.Clear();
         FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
+        if (tab is LocationTabViewModel webTab && webTab.IsWebMode)
+        {
+            // 网页模式：地址栏显示完整 URL（点击空白进入编辑并全选）
+            TextBlock urlText = new TextBlock
+            {
+                Text = string.IsNullOrEmpty(webTab.LocationText) ? "输入网址或搜索词后按回车" : webTab.LocationText,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                Margin = new Thickness(6, 0, 6, 0),
+                FontSize = 12,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Foreground = this.FindResource("TextPrimaryBrush") as IBrush,
+            };
+            this.BreadcrumbPanel.Children.Add(urlText);
+            return;
+        }
         string path = tab?.CurrentPath ?? string.Empty;
         this.AddBreadcrumbSegment("此电脑", string.Empty);
         if (!string.IsNullOrEmpty(path))
@@ -1463,13 +1508,17 @@ public partial class MainWindow : Window
     /// <summary>面包屑进入编辑模式：显示地址输入框（点击路径区空白即触发）。</summary>
     private void OnBreadcrumbEditClick(object? sender, RoutedEventArgs e)
     {
-        string currentDirectory = this.ViewModel?.SelectedFileTab?.CurrentPath ?? string.Empty;
-        UiLogger.Log("程序行为", "点击路径区空白进入地址编辑：当前路径="
-            + (string.IsNullOrEmpty(currentDirectory) ? "此电脑" : currentDirectory)
-            + " 结果=已显示地址输入框并全选路径");
+        FileTabViewModel? selectedTab = this.ViewModel?.SelectedFileTab;
+        bool webMode = selectedTab is LocationTabViewModel webTab && webTab.IsWebMode;
+        string editText = webMode
+            ? ((LocationTabViewModel)selectedTab!).LocationText
+            : (selectedTab?.CurrentPath ?? string.Empty);
+        UiLogger.Log("程序行为", "点击路径区空白进入地址编辑：" + (webMode ? "当前网址=" : "当前路径=")
+            + (string.IsNullOrEmpty(editText) ? (webMode ? "空白起始页" : "此电脑") : editText)
+            + " 结果=已显示地址输入框并全选内容");
         this.BreadcrumbPanel.IsVisible = false;
         this.AddressBox.IsVisible = true;
-        this.AddressBox.Text = this.ViewModel?.SelectedFileTab?.CurrentPath ?? string.Empty;
+        this.AddressBox.Text = editText;
         this.AddressBox.Focus();
         this.AddressBox.SelectAll();
     }
@@ -1983,6 +2032,11 @@ public partial class MainWindow : Window
     private async void OnCopyVariantClick(object? sender, RoutedEventArgs e)
     {
         FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
+        if (tab is LocationTabViewModel webTabGuard && webTabGuard.IsWebMode)
+        {
+            tab.ShowMessage("网页标签不支持该文件操作");
+            return;
+        }
         if (tab == null)
         {
             UiLogger.Log("程序行为", "点击复制菜单项：当前没有文件标签，未复制");
@@ -2027,6 +2081,11 @@ public partial class MainWindow : Window
     private void OnToolbarCutClick(object? sender, RoutedEventArgs e)
     {
         FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
+        if (tab is LocationTabViewModel webTabGuard && webTabGuard.IsWebMode)
+        {
+            tab.ShowMessage("网页标签不支持该文件操作");
+            return;
+        }
         if (tab == null)
         {
             UiLogger.Log("程序行为", "点击工具栏剪切按钮：当前没有文件标签，未剪切");
@@ -2047,6 +2106,11 @@ public partial class MainWindow : Window
     private async void OnToolbarPasteClick(object? sender, RoutedEventArgs e)
     {
         FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
+        if (tab is LocationTabViewModel webTabGuard && webTabGuard.IsWebMode)
+        {
+            tab.ShowMessage("网页标签不支持该文件操作");
+            return;
+        }
         if (tab == null)
         {
             UiLogger.Log("程序行为", "点击工具栏粘贴按钮：当前没有文件标签，未粘贴");
@@ -2073,6 +2137,11 @@ public partial class MainWindow : Window
         if (sender is not MenuItem menuItem || menuItem.DataContext is not FileTabViewModel tab)
         {
             UiLogger.Log("程序行为", "点击标签菜单粘贴：菜单项未关联标签 结果=失败，未粘贴");
+            return;
+        }
+        if (tab is LocationTabViewModel webTabGuard && webTabGuard.IsWebMode)
+        {
+            tab.ShowMessage("网页标签不支持该文件操作");
             return;
         }
         await viewModel.PasteFromClipboardAsync(tab.CurrentPath);
@@ -2160,6 +2229,13 @@ public partial class MainWindow : Window
                 UiLogger.Log("程序行为", "点击标签菜单复制当前标签：当前没有可用的主窗口视图模型，未复制");
                 return;
             }
+            if (tab is LocationTabViewModel webTab && webTab.IsWebMode && webTab.Browser != null && !string.IsNullOrWhiteSpace(webTab.Browser.Url))
+            {
+                viewModel.AddWebTab(webTab.Browser.Url);
+                UiLogger.Log("程序行为", "点击标签菜单复制当前标签：源网页=" + webTab.Browser.Url
+                    + " 结果=已新建同地址网页标签，标签总数=" + viewModel.Tabs.Count);
+                return;
+            }
             viewModel.AddTab(tab.CurrentPath);
             UiLogger.Log("程序行为", "点击标签菜单复制当前标签：源目录="
                 + (string.IsNullOrEmpty(tab.CurrentPath) ? "此电脑" : tab.CurrentPath)
@@ -2176,6 +2252,19 @@ public partial class MainWindow : Window
             if (viewModel == null)
             {
                 UiLogger.Log("程序行为", "点击标签菜单添加到书签：当前没有可用的主窗口视图模型，未添加");
+                return;
+            }
+            if (tab is LocationTabViewModel webTab && webTab.IsWebMode && webTab.Browser != null)
+            {
+                if (string.IsNullOrWhiteSpace(webTab.Browser.Url))
+                {
+                    UiLogger.Log("程序行为", "点击标签菜单添加到书签：网页标签尚无地址，未添加");
+                    return;
+                }
+                bool added = viewModel.ToggleWebBookmark(webTab.Browser.Url, webTab.Browser.DisplayTitle);
+                webTab.Browser.IsBookmarked = added;
+                UiLogger.Log("程序行为", "点击标签菜单添加到书签：网页地址=" + webTab.Browser.Url
+                    + " 结果=" + (added ? "已加入网页书签" : "已从网页书签移除"));
                 return;
             }
             if (string.IsNullOrEmpty(tab.CurrentPath))
@@ -2249,6 +2338,11 @@ public partial class MainWindow : Window
     private void OnToolbarDeleteClick(object? sender, RoutedEventArgs e)
     {
         FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
+        if (tab is LocationTabViewModel webTabGuard && webTabGuard.IsWebMode)
+        {
+            tab.ShowMessage("网页标签不支持该文件操作");
+            return;
+        }
         if (tab == null)
         {
             UiLogger.Log("程序行为", "点击工具栏删除按钮：当前没有可用的文件标签，未删除");
@@ -2292,6 +2386,11 @@ public partial class MainWindow : Window
     private void OnToolbarPreviewClick(object? sender, RoutedEventArgs e)
     {
         FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
+        if (tab is LocationTabViewModel webTabGuard && webTabGuard.IsWebMode)
+        {
+            tab.ShowMessage("网页标签不支持该文件操作");
+            return;
+        }
         if (tab == null)
         {
             UiLogger.Log("程序行为", "点击工具栏预览按钮：当前没有文件标签，未打开预览");
@@ -2754,6 +2853,11 @@ public partial class MainWindow : Window
     private async void OnBatchRenameClick(object? sender, RoutedEventArgs e)
     {
         FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
+        if (tab is LocationTabViewModel webTabGuard && webTabGuard.IsWebMode)
+        {
+            tab.ShowMessage("网页标签不支持该文件操作");
+            return;
+        }
         if (tab == null)
         {
             UiLogger.Log("程序行为", "点击批量重命名按钮：当前没有文件标签，未执行");
@@ -2788,6 +2892,11 @@ public partial class MainWindow : Window
     private async void OnEncodeConvertClick(object? sender, RoutedEventArgs e)
     {
         FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
+        if (tab is LocationTabViewModel webTabGuard && webTabGuard.IsWebMode)
+        {
+            tab.ShowMessage("网页标签不支持该文件操作");
+            return;
+        }
         if (tab == null)
         {
             UiLogger.Log("程序行为", "点击编码转换按钮：当前没有文件标签，未执行");
@@ -2826,6 +2935,11 @@ public partial class MainWindow : Window
     private void OnNewFolderClick(object? sender, RoutedEventArgs e)
     {
         FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
+        if (tab is LocationTabViewModel webTabGuard && webTabGuard.IsWebMode)
+        {
+            tab.ShowMessage("网页标签不支持该文件操作");
+            return;
+        }
         if (tab == null)
         {
             UiLogger.Log("程序行为", "点击新建文件夹按钮：当前没有文件标签，未新建");
@@ -2856,6 +2970,11 @@ public partial class MainWindow : Window
     private void OnDeleteClick(object? sender, RoutedEventArgs e)
     {
         FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
+        if (tab is LocationTabViewModel webTabGuard && webTabGuard.IsWebMode)
+        {
+            tab.ShowMessage("网页标签不支持该文件操作");
+            return;
+        }
         if (tab == null)
         {
             UiLogger.Log("程序行为", "点击删除按钮：当前没有可用的文件标签，未删除");
@@ -2902,6 +3021,287 @@ public partial class MainWindow : Window
         {
             UiLogger.Log("程序行为", "点击关闭全部标签：关闭前标签数=" + beforeCount + " 结果=文件标签已全部关闭，保留非文件标签数=" + viewModel.Tabs.Count);
         }
+    }
+
+    // ======== 内置浏览器：面板保活、地址栏模式、显示菜单与书签导入 ========
+
+    /// <summary>按当前选中标签同步网页宿主层：当前网页面板显示，后台面板隐藏保活，已关闭标签的面板释放。</summary>
+    private void SyncBrowserPanels()
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+        LocationTabViewModel? current = viewModel.SelectedTab as LocationTabViewModel;
+        BrowserTabViewModel? currentBrowser = current != null && current.IsWebMode ? current.Browser : null;
+        HashSet<BrowserTabViewModel> activeBrowsers = new HashSet<BrowserTabViewModel>();
+        foreach (object tab in viewModel.Tabs)
+        {
+            if (tab is LocationTabViewModel locationTab && locationTab.Browser != null)
+            {
+                activeBrowsers.Add(locationTab.Browser);
+            }
+        }
+        List<BrowserTabViewModel> stale = new List<BrowserTabViewModel>();
+        foreach (BrowserTabViewModel key in this.browserPanels.Keys)
+        {
+            if (!activeBrowsers.Contains(key))
+            {
+                stale.Add(key);
+            }
+        }
+        foreach (BrowserTabViewModel key in stale)
+        {
+            BrowserPanel stalePanel = this.browserPanels[key];
+            this.browserPanels.Remove(key);
+            this.BrowserLayer.Children.Remove(stalePanel);
+            stalePanel.Dispose();
+        }
+        if (currentBrowser != null)
+        {
+            if (!this.browserPanels.TryGetValue(currentBrowser, out BrowserPanel? panel))
+            {
+                panel = new BrowserPanel { DataContext = currentBrowser };
+                this.browserPanels[currentBrowser] = panel;
+                this.BrowserLayer.Children.Add(panel);
+            }
+            this.BrowserLayer.IsVisible = true;
+        }
+        else
+        {
+            this.BrowserLayer.IsVisible = false;
+        }
+        foreach (KeyValuePair<BrowserTabViewModel, BrowserPanel> pair in this.browserPanels)
+        {
+            pair.Value.SetActive(object.ReferenceEquals(pair.Key, currentBrowser));
+        }
+        this.UpdateAddressBarMode();
+    }
+
+    /// <summary>按当前标签是否网页模式切换地址栏控件（隐藏上一级与目录搜索，显示 URL）。</summary>
+    private void UpdateAddressBarMode()
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        LocationTabViewModel? tab = viewModel?.SelectedTab as LocationTabViewModel;
+        bool web = tab != null && tab.IsWebMode;
+        if (this.UpButton != null)
+        {
+            this.UpButton.IsVisible = !web;
+        }
+        if (this.SearchBox != null)
+        {
+            this.SearchBox.IsVisible = !web;
+        }
+        if (this.AddressRow != null && this.AddressRow.ColumnDefinitions.Count >= 3)
+        {
+            this.AddressRow.ColumnDefinitions[2].Width = web ? new GridLength(0) : new GridLength(240);
+        }
+        this.UpdateBookmarkIndicator();
+    }
+
+    /// <summary>刷新地址栏收藏星标状态（当前网页是否已在网页书签库）。</summary>
+    private void UpdateBookmarkIndicator()
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        LocationTabViewModel? tab = viewModel?.SelectedTab as LocationTabViewModel;
+        if (viewModel != null && tab != null && tab.Browser != null)
+        {
+            tab.Browser.IsBookmarked = viewModel.IsWebBookmarked(tab.Browser.Url);
+        }
+    }
+
+    /// <summary>标签菜单 / 加号右键菜单：新建网页标签。</summary>
+    private void OnTabMenuNewWebTab(object? sender, RoutedEventArgs e)
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+        viewModel.AddWebTab();
+        UiLogger.Log("程序行为", "新建网页标签：结果=已新建空白网页标签 标签总数=" + viewModel.Tabs.Count);
+    }
+
+    /// <summary>显示模式菜单打开前按当前状态同步勾选与可用性。</summary>
+    private void OnDisplayModeMenuOpening(object? sender, EventArgs e)
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        LocationTabViewModel? tab = viewModel?.SelectedTab as LocationTabViewModel;
+        BrowserTabViewModel? browser = tab != null && tab.IsWebMode ? tab.Browser : null;
+        bool web = browser != null;
+        if (this.WebModeMenuItem != null)
+        {
+            this.WebModeMenuItem.IsEnabled = web;
+            this.WebModeMenuItem.IsChecked = web && !browser!.IsReaderMode;
+        }
+        if (this.ReaderModeMenuItem != null)
+        {
+            this.ReaderModeMenuItem.IsEnabled = web && browser!.ReaderAvailable;
+            this.ReaderModeMenuItem.IsChecked = web && browser!.IsReaderMode;
+        }
+        if (this.RestoreColorsMenuItem != null)
+        {
+            this.RestoreColorsMenuItem.IsEnabled = web;
+            this.RestoreColorsMenuItem.IsChecked = web && browser!.RestoreOriginalColors;
+        }
+        if (viewModel != null)
+        {
+            if (this.BlockImagesMenuItem != null)
+            {
+                this.BlockImagesMenuItem.IsChecked = viewModel.Settings.Browser.BlockImages;
+            }
+            if (this.BlockAdsMenuItem != null)
+            {
+                this.BlockAdsMenuItem.IsChecked = viewModel.Settings.Browser.BlockAds;
+            }
+            if (this.ShowBookmarkBarMenuItem != null)
+            {
+                this.ShowBookmarkBarMenuItem.IsChecked = viewModel.Settings.ShowBookmarkBar;
+            }
+        }
+    }
+
+    private void OnWebModeMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        this.GetCurrentBrowser()?.SetReaderMode(false);
+    }
+
+    private void OnReaderModeMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        BrowserTabViewModel? browser = this.GetCurrentBrowser();
+        if (browser == null)
+        {
+            return;
+        }
+        browser.SetReaderMode(!browser.IsReaderMode);
+    }
+
+    private void OnRestoreColorsMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        BrowserTabViewModel? browser = this.GetCurrentBrowser();
+        if (browser != null)
+        {
+            browser.SetRestoreOriginalColors(!browser.RestoreOriginalColors);
+        }
+    }
+
+    private void OnBlockImagesMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel != null)
+        {
+            viewModel.SetBlockImages(!viewModel.Settings.Browser.BlockImages);
+        }
+    }
+
+    private void OnBlockAdsMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel != null)
+        {
+            viewModel.SetBlockAds(!viewModel.Settings.Browser.BlockAds);
+        }
+    }
+
+    private void OnShowBookmarkBarMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel != null)
+        {
+            viewModel.ApplyShowBookmarkBar(!viewModel.Settings.ShowBookmarkBar);
+        }
+    }
+
+    private async void OnImportBookmarksMenuItemClick(object? sender, RoutedEventArgs e)
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+        try
+        {
+            BrowserBookmarkImportDialog dialog = new BrowserBookmarkImportDialog(viewModel.BrowserBookmarkImporter, viewModel.BrowserBookmarkStore);
+            await dialog.ShowDialog(this);
+        }
+        catch (Exception error)
+        {
+            UiLogger.Log("书签", "打开书签导入对话框失败：" + error.Message);
+        }
+    }
+
+    /// <summary>顶部书签栏：点击网页书签打开；点击文件夹弹出层级菜单。</summary>
+    private void OnWebBookmarkItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.DataContext is not BrowserBookmarkItemViewModel item)
+        {
+            return;
+        }
+        if (item.IsFolder)
+        {
+            MenuFlyout flyout = new MenuFlyout();
+            this.PopulateBookmarkMenu(flyout.Items, item.Children);
+            if (flyout.Items.Count == 0)
+            {
+                flyout.Items.Add(new MenuItem { Header = "（空文件夹）", IsEnabled = false });
+            }
+            flyout.ShowAt(button);
+            return;
+        }
+        this.OpenWebUrlInCurrentTab(item.Url);
+    }
+
+    private void PopulateBookmarkMenu(Avalonia.Controls.ItemCollection items, IEnumerable<BrowserBookmarkItemViewModel> entries)
+    {
+        foreach (BrowserBookmarkItemViewModel entry in entries)
+        {
+            if (entry.IsFolder)
+            {
+                MenuItem folderItem = new MenuItem { Header = entry.Name };
+                this.PopulateBookmarkMenu(folderItem.Items, entry.Children);
+                if (folderItem.Items.Count == 0)
+                {
+                    folderItem.Items.Add(new MenuItem { Header = "（空文件夹）", IsEnabled = false });
+                }
+                items.Add(folderItem);
+            }
+            else
+            {
+                string targetUrl = entry.Url;
+                MenuItem bookmarkItem = new MenuItem { Header = entry.Name };
+                bookmarkItem.Click += (_, _) => this.OpenWebUrlInCurrentTab(targetUrl);
+                items.Add(bookmarkItem);
+            }
+        }
+    }
+
+    private void OpenWebUrlInCurrentTab(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+        if (viewModel.SelectedTab is LocationTabViewModel locationTab)
+        {
+            locationTab.EnterWebMode(url);
+        }
+        else
+        {
+            viewModel.AddWebTab(url);
+        }
+        UiLogger.Log("导航行为", "打开网页书签：地址=" + url + " 结果=已在当前窗口打开");
+    }
+
+    private BrowserTabViewModel? GetCurrentBrowser()
+    {
+        LocationTabViewModel? tab = this.ViewModel?.SelectedTab as LocationTabViewModel;
+        return tab != null && tab.IsWebMode ? tab.Browser : null;
     }
 
     private void OnBackClick(object? sender, RoutedEventArgs e)
@@ -2956,8 +3356,28 @@ public partial class MainWindow : Window
             string? pathText = this.AddressBox.Text;
             if (tab != null && !string.IsNullOrWhiteSpace(pathText))
             {
-                UiLogger.Log("导航行为", "地址栏回车：目标路径=" + pathText.Trim() + " 结果=已在当前标签打开");
-                tab.OpenPath(pathText.Trim());
+                string input = pathText.Trim();
+                MainWindowViewModel? viewModel = this.ViewModel;
+                string searchTemplate = viewModel != null
+                    ? viewModel.Settings.Browser.SearchEngineUrl
+                    : BrowserAddressClassifier.DefaultSearchEngineUrl;
+                BrowserAddressResult classified = BrowserAddressClassifier.Classify(input, searchTemplate);
+                LocationTabViewModel? locationTab = tab as LocationTabViewModel;
+                if (locationTab != null && classified.Kind != BrowserAddressKind.FilePath)
+                {
+                    locationTab.NavigateInput(input, searchTemplate);
+                    UiLogger.Log("导航行为", "地址栏回车：目标=" + input + " 类型=" + classified.Kind
+                        + " 结果=" + (classified.Kind == BrowserAddressKind.Url ? "已在内置浏览器打开" : "已按搜索词打开"));
+                }
+                else if (tab.TryOpenAddressInput(input, out string launchMessage))
+                {
+                    UiLogger.Log("导航行为", "地址栏回车：目标=" + input + " 结果=" + launchMessage);
+                }
+                else
+                {
+                    UiLogger.Log("导航行为", "地址栏回车：目标路径=" + input + " 结果=已在当前标签打开");
+                    tab.OpenPath(classified.Target.Length > 0 ? classified.Target : input);
+                }
             }
             else
             {
@@ -3007,6 +3427,21 @@ public partial class MainWindow : Window
         if (viewModel == null || tab == null)
         {
             UiLogger.Log("导航行为", "点击地址栏收藏按钮：当前没有文件标签，未收藏");
+            return;
+        }
+        LocationTabViewModel? locationTab = tab as LocationTabViewModel;
+        if (locationTab != null && locationTab.IsWebMode && locationTab.Browser != null)
+        {
+            string webUrl = locationTab.Browser.Url;
+            if (string.IsNullOrWhiteSpace(webUrl))
+            {
+                UiLogger.Log("导航行为", "点击地址栏收藏按钮：网页标签尚无地址，未收藏");
+                return;
+            }
+            bool nowBookmarked = viewModel.ToggleWebBookmark(webUrl, locationTab.Browser.DisplayTitle);
+            locationTab.Browser.IsBookmarked = nowBookmarked;
+            UiLogger.Log("导航行为", "点击地址栏收藏按钮：网页地址=" + webUrl
+                + " 结果=" + (nowBookmarked ? "已加入网页书签" : "已从网页书签移除"));
             return;
         }
         if (string.IsNullOrEmpty(tab.CurrentPath))

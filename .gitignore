@@ -26,6 +26,8 @@ $RECYCLE.BIN/
 *.ipr
 *.iws
 *.suo
+*.vcxproj.user
+*.opensdf
 *.ntvs*
 *.njsproj
 *.sln.docstates
@@ -236,3 +238,20 @@ build_out.txt
 *-snapshot
 rea-rightclickman
 rea-winmerge
+
+# ---------- 本地 AI 工具运行缓存（MCP schema 等临时缓存，不入库） ----------
+.trae/attachments/
+.trae/tmp/
+
+# ---------- 本地验收临时产物（真实 Chrome 验收截图与脚本工作区，不入库） ----------
+verify-records/
+
+# ---------- Visual Studio 本地浏览数据库（临时产物，不入库） ----------
+*.sdf
+
+# ---------- Windows 保留设备名误建文件（Git Bash 等 POSIX shell 里重定向到 nul 会生成字面文件 nul，导致 git add 失败） ----------
+nul
+
+# ---------- 内置浏览器第三方运行时（csproj EmbeddedResource 必需，覆盖上方 Go 段的 vendor/ 忽略） ----------
+!src/TabTaskExplorer.App/Assets/browser/vendor/
+!src/TabTaskExplorer.App/Assets/browser/vendor/**

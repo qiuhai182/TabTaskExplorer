@@ -175,5 +175,40 @@
   - 全量检索无「外壳右键菜单枚举超时」「未处理异常」「崩溃」记录。
 - 清理：测试目录与新建的"新建文件夹"已删除，测试标签已导航回 `D:\TabTaskExplorer`，无残留。
 
+## 2026-12-15 恢复 Windows 原生经典 Shell 菜单
 
+### 实现状态
+
+- 文件列表本机目录已重新接入 `ContextRequestedEvent` 隧道拦截；远程、压缩包、此电脑根视图和原生构建失败仍回退 Avalonia 菜单。
+- 磁盘视图 `ListBox` 区域接入同一原生菜单链路；矩形图保留原应用专属菜单。
+- `GetUIObjectOf` 多选改用显式 `AllocHGlobal` PIDL 指针数组；OLE 初始化、`CMF_ITEMMENU/CANRENAME/EXTENDEDVERBS`、真实 owner 与 `CMIC_MASK_PTINVOKE` 已补齐。
+- Shell 先在位置 0 构建，应用独有命令集中到末尾 `TabTaskExplorer` 子菜单；重复请求返回 `SuppressFallback`，只有未显示时才允许降级。
+- 原生菜单构建上限调整为 8 秒并记录最后阶段；主窗口失焦、移动、最小化和关闭时请求关闭活动原生菜单。
+- 暗色主题读取 `AppsUseLightTheme`，通过 `uxtheme` 序号 135/136 初始化；不支持时保持系统默认，不阻断菜单。
+- 空白处菜单首选与 HTTP 枚举读取器一致的 `CreateViewObject(IContextMenu)`；仅失败时才以 `IShellView.GetItemObject(SVGIO_BACKGROUND)` 降级，避免未初始化视图等待。
+
+### 构建与测试
+
+- `dotnet build src/TabTaskExplorer.App/TabTaskExplorer.App.csproj -c Release --no-restore`：**0 错误**（206 个既有警告）。
+- `SystemShellContextMenuTests`：**2/2 通过**，覆盖背景/条目、CanRename 与 Shift 扩展动词 flags。
+- 全量 `dotnet test --no-build --no-restore`：**482/482 通过**。首次全量运行时 `DiskScanServiceTests.ComputeSizeSharedKeepsRunningWhileOneSubscriberRemains` 出现 5 秒等待超时，单独复跑通过；最终全量复跑 482/482，未修改该无关测试。
+- 最终发布：`output\TabTaskExplorer.exe`，2026-12-15 10:18:22，361,711,728 字节。
+
+### 真机与生产代码直调证据
+
+- 2026-12-11 旧构建已在应用内直接观察到真实原生 `#32768` 窗口、HMENU、WinMerge/TortoiseGit/TortoiseSVN 和末尾 `TabTaskExplorer` 子菜单。
+- 2026-12-15 使用临时控制台宿主直接调用生产 `WindowsSystemContextMenuService`，不复制菜单逻辑、不执行任何 Shell 命令：
+  - 多选条目：原生 `#32768` 与 HMENU 出现，dump 含打开、编辑、复制/剪切、删除、重命名、属性及第三方扩展；WinMerge、TortoiseGit、TortoiseSVN 均命中，`TabTaskExplorer` 位于末尾。
+  - 空白处：HMENU 递归 45 项，含新建文件夹、查看/排序相关 Shell 项、Git/SVN/WinMerge 和末尾应用子菜单；关闭后 `MENU_WINDOW_ALIVE=False`。
+  - 重入：菜单显示中再次请求返回 `suppress=True`，没有第二张菜单或降级菜单。
+  - 截图：`%TEMP%\tte-harness-item.png`、`%TEMP%\tte-harness-background.png` 显示系统原生深色菜单；暗色初始化在当前 Windows 10 22H2 + `AppsUseLightTheme=0` 环境生效。
+  - 调用 `CloseNativeShellMenu()` 后 `TrackPopupMenuEx` 返回，结果 `shown=True own=-1 invoked=False`，未执行打开、删除、新建等命令。
+- HTTP `/api/ctxmenu` 多选回归：冷启动首次 2.5 秒超时，扩展缓存预热后连续 **10/10 成功**，每次约 1.30–1.54 秒，顶层 56 项；WinMerge、TortoiseGit、TortoiseSVN 均 **10/10 命中**。同一临时目录空白处枚举也成功，约 1.07 秒、顶层 23 项、WinMerge 命中。
+- 临时验证目录与工作区验证工程已删除；测试期间停止了本程序测试实例，未强杀 `TabXExplorer64`。
+
+### 尚未完成的人工验收
+
+- 因桌面同时存在其他前台操作，自动屏幕右键未能稳定命中测试行；**最终发布包内的文件列表/磁盘视图真实鼠标连续右键、新建文件夹实际执行、DPI/多屏弹出位置和窗口失焦残留仍需人工抽测**。
+- 未验证 Windows 11 简化版 `IExplorerCommand` 主菜单；本次范围是其“显示更多选项”对应的完整经典菜单。
+- 未逐项执行重命名、删除、属性及所有第三方扩展命令；本次只验证菜单构建、显示、关闭和 HTTP 枚举，不能据此宣称所有动词 100% 等价。
 

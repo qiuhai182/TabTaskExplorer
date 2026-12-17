@@ -16,6 +16,12 @@
     <Filter Include="src\TabTaskExplorer.App\Assets\TabX-Dark">
       <UniqueIdentifier>{D83B677B-0AD8-5310-89AE-82455BB276AA}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\TabTaskExplorer.App\Assets\browser">
+      <UniqueIdentifier>{B1E9B7FA-5A26-5856-B653-EE463FF5D691}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\TabTaskExplorer.App\Assets\browser\vendor">
+      <UniqueIdentifier>{A7D02A13-DC9B-5651-9826-7EAF6ADD793E}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\TabTaskExplorer.App\Assets\web">
       <UniqueIdentifier>{B9194E5E-3847-5C62-818F-C84A64F5994C}</UniqueIdentifier>
     </Filter>
@@ -24,6 +30,9 @@
     </Filter>
     <Filter Include="src\TabTaskExplorer.App\Services">
       <UniqueIdentifier>{C95E3888-FE0E-50EC-A1D0-4B19C204E212}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\TabTaskExplorer.App\Services\Browser">
+      <UniqueIdentifier>{878382FA-48F6-58B1-AC0F-5FD07CF0B2F1}</UniqueIdentifier>
     </Filter>
     <Filter Include="src\TabTaskExplorer.App\Services\Capture">
       <UniqueIdentifier>{B7064263-EC80-5590-8154-F07A8C5E4032}</UniqueIdentifier>
@@ -114,6 +123,69 @@
     <None Include="src\TabTaskExplorer.App\Assets\app.ico">
       <Filter>src\TabTaskExplorer.App\Assets</Filter>
     </None>
+    <None Include="src\TabTaskExplorer.App\Assets\browser\browser-bootstrap.js">
+      <Filter>src\TabTaskExplorer.App\Assets\browser</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\browser\reader.css">
+      <Filter>src\TabTaskExplorer.App\Assets\browser</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\browser\reader.js">
+      <Filter>src\TabTaskExplorer.App\Assets\browser</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\browser\vendor\darkreader.js">
+      <Filter>src\TabTaskExplorer.App\Assets\browser\vendor</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\browser\vendor\darkreader.LICENSE">
+      <Filter>src\TabTaskExplorer.App\Assets\browser\vendor</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\browser\vendor\readability.js">
+      <Filter>src\TabTaskExplorer.App\Assets\browser\vendor</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\browser\vendor\readability.LICENSE">
+      <Filter>src\TabTaskExplorer.App\Assets\browser\vendor</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\bookmark_logo.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_close.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_default.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_max.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_min.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_recovery.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_restore.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_setting.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_Switch_Theme.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_tab_add.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_tab_close.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_toolbox.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\logo.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\separate.png">
+      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
+    </None>
     <None Include="src\TabTaskExplorer.App\Assets\TabX\bookmark_logo.png">
       <Filter>src\TabTaskExplorer.App\Assets\TabX</Filter>
     </None>
@@ -159,48 +231,6 @@
     <None Include="src\TabTaskExplorer.App\Assets\TabX\separate.png">
       <Filter>src\TabTaskExplorer.App\Assets\TabX</Filter>
     </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\bookmark_logo.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_close.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_default.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_max.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_min.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_recovery.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_restore.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_setting.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_Switch_Theme.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_tab_add.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_tab_close.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\btn_toolbox.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\logo.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
-    <None Include="src\TabTaskExplorer.App\Assets\TabX-Dark\separate.png">
-      <Filter>src\TabTaskExplorer.App\Assets\TabX-Dark</Filter>
-    </None>
     <None Include="src\TabTaskExplorer.App\Assets\web\actions.js">
       <Filter>src\TabTaskExplorer.App\Assets\web</Filter>
     </None>
@@ -245,6 +275,18 @@
     </None>
     <None Include="src\TabTaskExplorer.App\Services\AvaloniaSystemClipboardService.cs">
       <Filter>src\TabTaskExplorer.App\Services</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Services\Browser\BrowserAssetLoader.cs">
+      <Filter>src\TabTaskExplorer.App\Services\Browser</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Services\Browser\BrowserPreferencesService.cs">
+      <Filter>src\TabTaskExplorer.App\Services\Browser</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Services\Browser\BrowserScriptBridge.cs">
+      <Filter>src\TabTaskExplorer.App\Services\Browser</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Services\Browser\BrowserThemeBroker.cs">
+      <Filter>src\TabTaskExplorer.App\Services\Browser</Filter>
     </None>
     <None Include="src\TabTaskExplorer.App\Services\Capture\AnnotationCanvas.cs">
       <Filter>src\TabTaskExplorer.App\Services\Capture</Filter>
@@ -384,6 +426,9 @@
     <None Include="src\TabTaskExplorer.App\Services\WebAccessControl.cs">
       <Filter>src\TabTaskExplorer.App\Services</Filter>
     </None>
+    <None Include="src\TabTaskExplorer.App\Services\WebCleanupScanService.cs">
+      <Filter>src\TabTaskExplorer.App\Services</Filter>
+    </None>
     <None Include="src\TabTaskExplorer.App\Services\WebContextMenu.cs">
       <Filter>src\TabTaskExplorer.App\Services</Filter>
     </None>
@@ -416,6 +461,9 @@
     </None>
     <None Include="src\TabTaskExplorer.App\Themes\Tokens.axaml">
       <Filter>src\TabTaskExplorer.App\Themes</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\ViewModels\BrowserTabViewModel.cs">
+      <Filter>src\TabTaskExplorer.App\ViewModels</Filter>
     </None>
     <None Include="src\TabTaskExplorer.App\ViewModels\CaptureTabViewModel.cs">
       <Filter>src\TabTaskExplorer.App\ViewModels</Filter>
@@ -451,6 +499,9 @@
       <Filter>src\TabTaskExplorer.App\ViewModels</Filter>
     </None>
     <None Include="src\TabTaskExplorer.App\ViewModels\IdeShellViewModel.cs">
+      <Filter>src\TabTaskExplorer.App\ViewModels</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\ViewModels\LocationTabViewModel.cs">
       <Filter>src\TabTaskExplorer.App\ViewModels</Filter>
     </None>
     <None Include="src\TabTaskExplorer.App\ViewModels\MainWindowViewModel.cs">
@@ -496,6 +547,21 @@
       <Filter>src\TabTaskExplorer.App\Views</Filter>
     </None>
     <None Include="src\TabTaskExplorer.App\Views\BatchRenameDialog.axaml.cs">
+      <Filter>src\TabTaskExplorer.App\Views</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Views\BrowserBookmarkImportDialog.axaml">
+      <Filter>src\TabTaskExplorer.App\Views</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Views\BrowserBookmarkImportDialog.axaml.cs">
+      <Filter>src\TabTaskExplorer.App\Views</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Views\BrowserNativeWindow.cs">
+      <Filter>src\TabTaskExplorer.App\Views</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Views\BrowserPanel.axaml">
+      <Filter>src\TabTaskExplorer.App\Views</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.App\Views\BrowserPanel.axaml.cs">
       <Filter>src\TabTaskExplorer.App\Views</Filter>
     </None>
     <None Include="src\TabTaskExplorer.App\Views\CaptureEditorWindow.axaml">
@@ -708,10 +774,22 @@
     <None Include="src\TabTaskExplorer.App\Views\WorkspacePagePanel.axaml.cs">
       <Filter>src\TabTaskExplorer.App\Views</Filter>
     </None>
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IAdBlockRuleMatcher.cs">
+      <Filter>src\TabTaskExplorer.Kernel\Abstractions</Filter>
+    </None>
     <None Include="src\TabTaskExplorer.Kernel\Abstractions\IArchivePathAccess.cs">
       <Filter>src\TabTaskExplorer.Kernel\Abstractions</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Kernel\Abstractions\IArchiveService.cs">
+      <Filter>src\TabTaskExplorer.Kernel\Abstractions</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IBrowserBookmarkImporter.cs">
+      <Filter>src\TabTaskExplorer.Kernel\Abstractions</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IBrowserBookmarkStore.cs">
+      <Filter>src\TabTaskExplorer.Kernel\Abstractions</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.Kernel\Abstractions\IBrowserPlatformService.cs">
       <Filter>src\TabTaskExplorer.Kernel\Abstractions</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Kernel\Abstractions\IClipboardImageWriter.cs">
@@ -843,6 +921,9 @@
     <None Include="src\TabTaskExplorer.Kernel\Models\ArchiveProgress.cs">
       <Filter>src\TabTaskExplorer.Kernel\Models</Filter>
     </None>
+    <None Include="src\TabTaskExplorer.Kernel\Models\BrowserModels.cs">
+      <Filter>src\TabTaskExplorer.Kernel\Models</Filter>
+    </None>
     <None Include="src\TabTaskExplorer.Kernel\Models\CleanupModels.cs">
       <Filter>src\TabTaskExplorer.Kernel\Models</Filter>
     </None>
@@ -939,6 +1020,9 @@
     <None Include="src\TabTaskExplorer.Kernel\Ocr\ITextRecognitionService.cs">
       <Filter>src\TabTaskExplorer.Kernel\Ocr</Filter>
     </None>
+    <None Include="src\TabTaskExplorer.Kernel\Services\AdBlockRuleMatcher.cs">
+      <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
+    </None>
     <None Include="src\TabTaskExplorer.Kernel\Services\AesGcmFileSecretProtector.cs">
       <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
     </None>
@@ -966,10 +1050,16 @@
     <None Include="src\TabTaskExplorer.Kernel\Services\BootSessionIdentifier.cs">
       <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
     </None>
+    <None Include="src\TabTaskExplorer.Kernel\Services\BrowserAddressClassifier.cs">
+      <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
+    </None>
     <None Include="src\TabTaskExplorer.Kernel\Services\CaptureGeometry.cs">
       <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Kernel\Services\CaptureToolRunner.cs">
+      <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.Kernel\Services\ChromiumBookmarksParser.cs">
       <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Kernel\Services\CleanupPathPolicy.cs">
@@ -1030,6 +1120,9 @@
       <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Kernel\Services\ImageOrientation.cs">
+      <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.Kernel\Services\JsonBrowserBookmarkStore.cs">
       <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Kernel\Services\KnownHostStore.cs">
@@ -1116,6 +1209,9 @@
     <None Include="src\TabTaskExplorer.Kernel\Services\SharpArchiveEngine.cs">
       <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
     </None>
+    <None Include="src\TabTaskExplorer.Kernel\Services\ShellLauncher.cs">
+      <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
+    </None>
     <None Include="src\TabTaskExplorer.Kernel\Services\StartupImpactMatcher.cs">
       <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
     </None>
@@ -1147,6 +1243,9 @@
       <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Kernel\Services\TreeRowSorter.cs">
+      <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.Kernel\Services\UnsupportedBrowserPlatformService.cs">
       <Filter>src\TabTaskExplorer.Kernel\Services</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Kernel\Services\XshellSessionImporter.cs">
@@ -1224,6 +1323,9 @@
     <None Include="src\TabTaskExplorer.Platform.MacOS\TabTaskExplorer.Platform.MacOS.csproj">
       <Filter>src\TabTaskExplorer.Platform.MacOS</Filter>
     </None>
+    <None Include="src\TabTaskExplorer.Platform.Windows\AssemblyInfo.cs">
+      <Filter>src\TabTaskExplorer.Platform.Windows</Filter>
+    </None>
     <None Include="src\TabTaskExplorer.Platform.Windows\EverythingIpcSearchService.cs">
       <Filter>src\TabTaskExplorer.Platform.Windows</Filter>
     </None>
@@ -1234,6 +1336,12 @@
       <Filter>src\TabTaskExplorer.Platform.Windows</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Platform.Windows\TabTaskExplorer.Platform.Windows.csproj">
+      <Filter>src\TabTaskExplorer.Platform.Windows</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsBrowserBookmarkImporter.cs">
+      <Filter>src\TabTaskExplorer.Platform.Windows</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsBrowserPlatformService.cs">
       <Filter>src\TabTaskExplorer.Platform.Windows</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Platform.Windows\WindowsCaptionHider.cs">
@@ -1300,6 +1408,9 @@
       <Filter>src\TabTaskExplorer.Platform.Windows</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Platform.Windows\WindowsShellMenuPopup.cs">
+      <Filter>src\TabTaskExplorer.Platform.Windows</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.Platform.Windows\WindowsShellMenuQueryFlags.cs">
       <Filter>src\TabTaskExplorer.Platform.Windows</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Platform.Windows\WindowsStartupImpactProvider.cs">
@@ -1386,6 +1497,9 @@
     <None Include="src\TabTaskExplorer.Tests\DiskScanServiceTests.cs">
       <Filter>src\TabTaskExplorer.Tests</Filter>
     </None>
+    <None Include="src\TabTaskExplorer.Tests\EmbeddedBrowserTests.cs">
+      <Filter>src\TabTaskExplorer.Tests</Filter>
+    </None>
     <None Include="src\TabTaskExplorer.Tests\FileDropPolicyTests.cs">
       <Filter>src\TabTaskExplorer.Tests</Filter>
     </None>
@@ -1434,6 +1548,9 @@
     <None Include="src\TabTaskExplorer.Tests\SftpRemotePathTests.cs">
       <Filter>src\TabTaskExplorer.Tests</Filter>
     </None>
+    <None Include="src\TabTaskExplorer.Tests\ShellLauncherTests.cs">
+      <Filter>src\TabTaskExplorer.Tests</Filter>
+    </None>
     <None Include="src\TabTaskExplorer.Tests\SshJumpChainTests.cs">
       <Filter>src\TabTaskExplorer.Tests</Filter>
     </None>
@@ -1474,6 +1591,9 @@
       <Filter>src\TabTaskExplorer.Tests</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Tests\UiLoggerRotationTests.cs">
+      <Filter>src\TabTaskExplorer.Tests</Filter>
+    </None>
+    <None Include="src\TabTaskExplorer.Tests\WebCleanupScanTests.cs">
       <Filter>src\TabTaskExplorer.Tests</Filter>
     </None>
     <None Include="src\TabTaskExplorer.Tests\WebSecurityTests.cs">
@@ -1527,9 +1647,6 @@
     <None Include="THIRD-PARTY-NOTICES.md">
       <Filter>根目录</Filter>
     </None>
-    <None Include="upLoad.bat">
-      <Filter>根目录</Filter>
-    </None>
     <None Include="tools\build_wrapper.cmd">
       <Filter>tools</Filter>
     </None>
@@ -1559,6 +1676,9 @@
     </None>
     <None Include="tools\status\Build-StatusBoard.ps1">
       <Filter>tools\status</Filter>
+    </None>
+    <None Include="upLoad.bat">
+      <Filter>根目录</Filter>
     </None>
   </ItemGroup>
 </Project>

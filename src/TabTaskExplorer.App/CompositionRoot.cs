@@ -139,6 +139,21 @@ public static class CompositionRoot
         // 网页端服务：仅绑定本机回环地址，页面与程序界面实时同构
         services.AddSingleton<Services.WebServiceHost>();
 
+        // 内置浏览器：书签库、广告规则匹配器跨平台；平台能力与书签导入按 Windows / 非 Windows 分支
+        services.AddSingleton<IBrowserBookmarkStore, JsonBrowserBookmarkStore>();
+        services.AddSingleton<IAdBlockRuleMatcher>(provider => AdBlockRuleMatcher.CreateDefault());
+        if (OperatingSystem.IsWindows())
+        {
+            services.AddSingleton<WindowsBrowserPlatformService>();
+            services.AddSingleton<IBrowserPlatformService>(provider => provider.GetRequiredService<WindowsBrowserPlatformService>());
+            services.AddSingleton<IBrowserBookmarkImporter, WindowsBrowserBookmarkImporter>();
+        }
+        else
+        {
+            services.AddSingleton<IBrowserPlatformService, UnsupportedBrowserPlatformService>();
+            services.AddSingleton<IBrowserBookmarkImporter, UnsupportedBrowserBookmarkImporter>();
+        }
+
         // 平台专用实现：文件系统、进程枚举与系统资源采样
         if (OperatingSystem.IsWindows())
         {

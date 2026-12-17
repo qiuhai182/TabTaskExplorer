@@ -69,6 +69,9 @@ public static class TabKinds
     /// <summary>截图与录屏标签：桌面专用（依赖本机屏幕采集），网页端不渲染。</summary>
     public const string Capture = "capture";
 
+    /// <summary>内置浏览器标签：桌面专用，网页端镜像只显示标题/URL/状态，不代理网页内容。</summary>
+    public const string Browser = "browser";
+
     /// <summary>网页端无法渲染的桌面专用标签（终端、传输队列、编辑器等）。</summary>
     public const string Unknown = "unknown";
 
