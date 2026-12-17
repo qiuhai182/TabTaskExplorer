@@ -9,8 +9,9 @@ namespace TabTaskExplorer.App.Services.Browser;
 public class BrowserPreferences : INotifyPropertyChanged
 {
     private string searchEngineUrl = BrowserAddressClassifier.DefaultSearchEngineUrl;
-    private bool blockImages;
+    private bool blockImages = true;
     private bool blockAds = true;
+    private bool readerModeByDefault = true;
     private double readerFontScale = 1.0;
     private string ruleFilePath = string.Empty;
 
@@ -31,7 +32,7 @@ public class BrowserPreferences : INotifyPropertyChanged
         }
     }
 
-    /// <summary>是否拦截图片请求并隐藏图片（全局网页偏好）。</summary>
+    /// <summary>是否拦截图片请求并隐藏图片（全局网页偏好，默认开启）。</summary>
     public bool BlockImages
     {
         get { return this.blockImages; }
@@ -54,6 +55,20 @@ public class BrowserPreferences : INotifyPropertyChanged
             if (this.blockAds != value)
             {
                 this.blockAds = value;
+                this.OnPropertyChanged();
+            }
+        }
+    }
+
+    /// <summary>页面加载完成后是否默认自动进入阅读模式（默认开启；可在设置或显示模式菜单中手动关闭）。</summary>
+    public bool ReaderModeByDefault
+    {
+        get { return this.readerModeByDefault; }
+        set
+        {
+            if (this.readerModeByDefault != value)
+            {
+                this.readerModeByDefault = value;
                 this.OnPropertyChanged();
             }
         }
@@ -99,6 +114,7 @@ public class BrowserPreferences : INotifyPropertyChanged
             SearchEngineUrl = this.searchEngineUrl,
             BlockImages = this.blockImages,
             BlockAds = this.blockAds,
+            ReaderModeByDefault = this.readerModeByDefault,
             ReaderFontScale = this.readerFontScale,
             RuleFilePath = this.ruleFilePath,
         };
@@ -157,6 +173,17 @@ public sealed class BrowserPreferencesService
         this.Commit();
     }
 
+    /// <summary>修改「默认启用阅读模式」开关：立即广播并保存。</summary>
+    public void SetReaderModeByDefault(bool value)
+    {
+        if (this.settings.Browser.ReaderModeByDefault == value)
+        {
+            return;
+        }
+        this.settings.Browser.ReaderModeByDefault = value;
+        this.Commit();
+    }
+
     /// <summary>修改阅读字号缩放：立即广播并保存。</summary>
     public void SetReaderFontScale(double value)
     {
@@ -172,6 +199,12 @@ public sealed class BrowserPreferencesService
     public void Commit()
     {
         this.settingsStore.Save(this.settings);
+        this.Changed?.Invoke(this, this.settings.Browser.Clone());
+    }
+
+    /// <summary>仅广播当前偏好快照（不落盘）：设置窗口直接修改共享设置后，让已打开的网页会话立即同步。</summary>
+    public void NotifyChanged()
+    {
         this.Changed?.Invoke(this, this.settings.Browser.Clone());
     }
 }

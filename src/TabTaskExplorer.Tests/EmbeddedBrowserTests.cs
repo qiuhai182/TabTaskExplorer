@@ -15,6 +15,55 @@ namespace TabTaskExplorer.Tests;
 /// <summary>内置浏览器内核能力测试：地址分类、书签解析/存储、广告规则匹配与设置迁移。</summary>
 public class EmbeddedBrowserTests
 {
+    // ---------- 主题背景与启动脚本 ----------
+
+    [Fact]
+    public void ThemeEnvironmentBackgroundColorUsesProgramBackground()
+    {
+        Assert.Equal("FF191919", BrowserThemeConfig.Dark.ToEnvironmentBackgroundColor());
+        Assert.Equal("FFFFFFFF", BrowserThemeConfig.Light.ToEnvironmentBackgroundColor());
+        Assert.Equal("FFA1B2C3", new BrowserThemeConfig { Background = "#a1b2c3" }.ToEnvironmentBackgroundColor());
+        Assert.Equal("FF191919", new BrowserThemeConfig { Background = "not-a-color" }.ToEnvironmentBackgroundColor());
+    }
+
+    [Fact]
+    public void DocumentThemeScriptCarriesThemeConfigBeforeBootstrap()
+    {
+        string script = BrowserAssetLoader.BuildDocumentThemeScript(BrowserThemeConfig.Dark);
+        Assert.StartsWith("window.__TTE_THEME__ = ", script);
+        string configLine = script.Split('\n')[0];
+        Assert.Contains("#191919", configLine);
+        Assert.Contains("isDark", configLine);
+        Assert.Contains(BrowserAssetLoader.BootstrapScript, script);
+        // 配置必须在启动脚本之前写入，启动脚本执行时才能立即读取当前主题
+        Assert.True(script.IndexOf("window.__TTE_THEME__ = ", StringComparison.Ordinal)
+            < script.IndexOf("window.__tteTheme =", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ThemeApplyScriptBroadcastsThemeToFrames()
+    {
+        string script = BrowserThemeBroker.BuildApplyScript(BrowserThemeConfig.Light);
+        Assert.Contains("window.__TTE_THEME__ = ", script);
+        Assert.Contains("window.__tteTheme.apply(", script);
+        Assert.Contains("window.__tteTheme.broadcast(", script);
+        Assert.Contains("#FFFFFF", script);
+    }
+
+    [Fact]
+    public void BootstrapScriptContainsFirstPaintThemeProtection()
+    {
+        string script = BrowserAssetLoader.BootstrapScript;
+        Assert.Contains("tte-theme-cover", script);
+        Assert.Contains("applyPrePhaseIfDocumentReady", script);
+        Assert.Contains("MutationObserver", script);
+        Assert.Contains("immediateModify", script);
+        Assert.Contains("DOMContentLoaded", script);
+        Assert.Contains("tte-force-light", script);
+        Assert.Contains("window.DarkReader", script);
+        Assert.Contains("--tte-reader-bg", script);
+    }
+
     // ---------- 地址分类 ----------
 
     [Theory]
@@ -99,6 +148,45 @@ public class EmbeddedBrowserTests
         BrowserAddressResult result = BrowserAddressClassifier.Classify("abc", "https://duckduckgo.com/?q={query}");
         Assert.Equal(BrowserAddressKind.Search, result.Kind);
         Assert.Equal("https://duckduckgo.com/?q=abc", result.Target);
+    }
+
+    [Theory]
+    [InlineData("cmd")]
+    [InlineData("cmd.exe")]
+    [InlineData("cmd /k ipconfig")]
+    [InlineData("powershell -NoProfile")]
+    [InlineData("pwsh")]
+    [InlineData("wt -d D:\\Work")]
+    [InlineData("notepad")]
+    [InlineData("notepad C:\\temp\\note.txt")]
+    [InlineData("run-tool.cmd --flag")]
+    public void ClassifyCommands(string input)
+    {
+        BrowserAddressResult result = BrowserAddressClassifier.Classify(input);
+        Assert.Equal(BrowserAddressKind.Command, result.Kind);
+        Assert.Equal(input, result.Target);
+        Assert.False(result.RejectedDangerousScheme);
+    }
+
+    [Fact]
+    public void ClassifyCommandWithExecutablePathRemainsFilePath()
+    {
+        BrowserAddressResult result = BrowserAddressClassifier.Classify(@"C:\Windows\System32\cmd.exe");
+        Assert.Equal(BrowserAddressKind.FilePath, result.Kind);
+        Assert.Equal(@"C:\Windows\System32\cmd.exe", result.Target);
+
+        BrowserAddressResult quoted = BrowserAddressClassifier.Classify("\"C:\\Program Files\\app.exe\" --flag");
+        Assert.Equal(BrowserAddressKind.FilePath, quoted.Kind);
+    }
+
+    [Theory]
+    [InlineData("how to use cmd")]
+    [InlineData("example.com")]
+    [InlineData("hello")]
+    public void ClassifyNonCommandTextIsNotCommand(string input)
+    {
+        BrowserAddressResult result = BrowserAddressClassifier.Classify(input);
+        Assert.NotEqual(BrowserAddressKind.Command, result.Kind);
     }
 
     // ---------- Chromium 书签解析 ----------
@@ -389,12 +477,63 @@ public class EmbeddedBrowserTests
         Assert.NotNull(settings.Browser);
         Assert.Equal(BrowserAddressClassifier.DefaultSearchEngineUrl, settings.Browser.SearchEngineUrl);
         Assert.True(settings.Browser.BlockAds);
-        Assert.False(settings.Browser.BlockImages);
+        Assert.True(settings.Browser.BlockImages);
+        Assert.True(settings.Browser.ReaderModeByDefault);
+        Assert.Equal(AppSettingsStore.CurrentBrowserDefaultsVersion, settings.BrowserDefaultsVersion);
         Assert.Equal(1.0, settings.Browser.ReaderFontScale);
         Assert.Equal(string.Empty, settings.Browser.RuleFilePath);
         Assert.Empty(settings.OpenTabLocations);
         Assert.Single(settings.OpenTabPaths);
         Assert.Equal(@"D:\Work", settings.OpenTabPaths[0]);
+    }
+
+    [Fact]
+    public void BrowserDefaultsUpgradeOnceAndPreserveManualChanges()
+    {
+        // 旧版本配置：显式关闭过禁图/广告拦截，且没有默认阅读模式字段
+        AppSettings settings = new AppSettings
+        {
+            Browser = new BrowserPreferences
+            {
+                BlockImages = false,
+                BlockAds = false,
+                ReaderModeByDefault = false,
+            },
+            BrowserDefaultsVersion = 0,
+        };
+
+        AppSettingsStore.EnsureBrowserSettings(settings);
+        Assert.True(settings.Browser.BlockImages);
+        Assert.True(settings.Browser.BlockAds);
+        Assert.True(settings.Browser.ReaderModeByDefault);
+        Assert.Equal(AppSettingsStore.CurrentBrowserDefaultsVersion, settings.BrowserDefaultsVersion);
+
+        // 升级后用户手动关闭的开关在再次加载时不会被默认值覆盖
+        settings.Browser.BlockImages = false;
+        settings.Browser.ReaderModeByDefault = false;
+        settings.Browser.BlockAds = false;
+        AppSettingsStore.EnsureBrowserSettings(settings);
+        Assert.False(settings.Browser.BlockImages);
+        Assert.False(settings.Browser.ReaderModeByDefault);
+        Assert.False(settings.Browser.BlockAds);
+    }
+
+    [Fact]
+    public void BrowserPreferencesDefaultsAndClone()
+    {
+        BrowserPreferences defaults = new BrowserPreferences();
+        Assert.True(defaults.ReaderModeByDefault);
+        Assert.True(defaults.BlockImages);
+        Assert.True(defaults.BlockAds);
+
+        BrowserPreferences custom = new BrowserPreferences();
+        custom.ReaderModeByDefault = false;
+        custom.BlockImages = false;
+        custom.BlockAds = false;
+        BrowserPreferences clone = custom.Clone();
+        Assert.False(clone.ReaderModeByDefault);
+        Assert.False(clone.BlockImages);
+        Assert.False(clone.BlockAds);
     }
 
     [Fact]
@@ -580,6 +719,41 @@ public sealed class LocationTabModeHistoryTests : IDisposable
         browser.ReportReaderAvailability(true);
         Assert.True(browser.ReaderAvailable);
         Assert.False(browser.IsReaderMode);
+    }
+
+    /// <summary>广播偏好快照不落盘，且快照独立于共享设置对象。</summary>
+    [Fact]
+    public void PreferencesNotificationBroadcastsIndependentSnapshot()
+    {
+        BrowserPreferences? received = null;
+        this.preferences.Changed += (_, snapshot) => received = snapshot;
+        this.settings.Browser.ReaderModeByDefault = false;
+        this.settings.Browser.BlockImages = false;
+
+        this.preferences.NotifyChanged();
+
+        Assert.NotNull(received);
+        Assert.False(received!.ReaderModeByDefault);
+        Assert.False(received.BlockImages);
+        // 之后再修改共享设置不应影响已广播的快照
+        this.settings.Browser.BlockImages = true;
+        this.settings.Browser.ReaderModeByDefault = true;
+        Assert.False(received.BlockImages);
+        Assert.False(received.ReaderModeByDefault);
+    }
+
+    /// <summary>地址栏输入相对目录名时按标签当前目录解析并打开，而不是按进程工作目录解析。</summary>
+    [Fact]
+    public void AddressInputOpensExistingRelativeDirectory()
+    {
+        this.tab = this.CreateTab();
+        string subDirectory = Directory.CreateDirectory(Path.Combine(this.tempDir, "sub")).FullName;
+
+        bool handled = this.tab.TryOpenAddressInput("sub", out string message);
+
+        Assert.True(handled);
+        Assert.Contains("已打开文件夹", message);
+        Assert.Equal(subDirectory, this.tab.CurrentPath);
     }
 
     public void Dispose()

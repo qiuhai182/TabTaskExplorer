@@ -72,6 +72,34 @@ public sealed class BrowserThemeConfig
             lightText = this.LightText,
         });
     }
+
+    /// <summary>
+    /// 生成 WebView2 环境变量 WEBVIEW2_DEFAULT_BACKGROUND_COLOR 使用的 8 位 ARGB 十六进制值（不含 #）。
+    /// 该环境变量在浏览器进程启动前固定默认背景色，可避免控制器属性生效前的默认白底闪烁。
+    /// </summary>
+    public string ToEnvironmentBackgroundColor()
+    {
+        string text = (this.Background ?? string.Empty).Trim().TrimStart('#');
+        if (text.Length == 6 || text.Length == 8)
+        {
+            bool valid = true;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                bool isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!isHex)
+                {
+                    valid = false;
+                    break;
+                }
+            }
+            if (valid)
+            {
+                return text.Length == 6 ? "FF" + text.ToUpperInvariant() : text.ToUpperInvariant();
+            }
+        }
+        return "FF191919";
+    }
 }
 
 /// <summary>
@@ -118,11 +146,15 @@ public sealed class BrowserThemeBroker
         this.Changed?.Invoke(this, config);
     }
 
-    /// <summary>生成在网页中更新主题的 JS 脚本（调用启动脚本暴露的 __tteTheme.apply）。</summary>
+    /// <summary>
+    /// 生成在网页中更新主题的 JS 脚本（调用启动脚本暴露的 __tteTheme.apply）；
+    /// 同时向子框架广播主题，保证已加载的 iframe 与顶层页面保持一致。
+    /// </summary>
     public static string BuildApplyScript(BrowserThemeConfig config)
     {
         string json = config.ToJsonLiteral();
         return "window.__TTE_THEME__ = " + json + ";"
-            + "if (window.__tteTheme) { window.__tteTheme.apply(" + json + "); }";
+            + "if (window.__tteTheme) { window.__tteTheme.apply(window.__TTE_THEME__);"
+            + " if (window.__tteTheme.broadcast) { window.__tteTheme.broadcast(window.__TTE_THEME__); } }";
     }
 }

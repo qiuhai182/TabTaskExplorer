@@ -25,6 +25,7 @@ namespace TabTaskExplorer.App.Views;
 public partial class BrowserPanel : UserControl, IBrowserHost
 {
     private static readonly object EnvironmentLock = new object();
+    private const string DefaultBackgroundEnvironmentVariable = "WEBVIEW2_DEFAULT_BACKGROUND_COLOR";
     private static readonly Dictionary<string, Task<CoreWebView2Environment>> EnvironmentTasks =
         new Dictionary<string, Task<CoreWebView2Environment>>(StringComparer.OrdinalIgnoreCase);
 
@@ -36,6 +37,11 @@ public partial class BrowserPanel : UserControl, IBrowserHost
     private AdBlockRuleMatcher adBlockMatcher = AdBlockRuleMatcher.CreateDefault();
     private BrowserPreferences currentPreferences = new BrowserPreferences();
     private BrowserThemeConfig currentTheme = BrowserThemeConfig.Dark;
+    private BrowserThemeConfig documentTheme = BrowserThemeConfig.Dark;
+    private string themeOverrideScriptId = string.Empty;
+    private bool documentScriptsReady;
+    private bool syncingThemeScript;
+    private bool surfaceReady;
     private string loadedRuleFilePath = string.Empty;
     private bool initializing;
     private bool initialized;
@@ -47,6 +53,8 @@ public partial class BrowserPanel : UserControl, IBrowserHost
     private int lastHeight = int.MinValue;
     private bool lastNativeVisible;
     private string pendingNavigateUrl = string.Empty;
+    private int navigationGeneration;
+    private int autoReaderAttemptedGeneration = -1;
 
     public BrowserPanel()
     {
@@ -120,10 +128,29 @@ public partial class BrowserPanel : UserControl, IBrowserHost
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(BrowserTabViewModel.HasError) && this.viewModel != null && this.viewModel.HasError)
+        if (e.PropertyName == nameof(BrowserTabViewModel.HasError) && this.viewModel != null)
         {
-            // 错误状态页显示在 Avalonia 层；隐藏原生子窗口避免遮挡
-            this.nativeWindow.Hide();
+            if (this.viewModel.HasError)
+            {
+                // 错误状态页显示在 Avalonia 层；隐藏原生子窗口避免遮挡
+                this.nativeWindow.Hide();
+                if (this.controller != null)
+                {
+                    try
+                    {
+                        this.controller.IsVisible = false;
+                    }
+                    catch
+                    {
+                        // 忽略已释放控制器
+                    }
+                }
+            }
+            else
+            {
+                // 错误解除（例如点击重试）后按当前就绪状态恢复显示
+                this.UpdateNativeBounds(true);
+            }
         }
     }
 
@@ -156,6 +183,12 @@ public partial class BrowserPanel : UserControl, IBrowserHost
                 Dispatcher.UIThread.Post(() => _ = this.InitializeWebViewAsync(), DispatcherPriority.Background);
                 return;
             }
+            // 主题配置必须在创建环境和控制器之前确定：通过环境变量与原生子窗口背景色把程序背景色交给启动阶段，
+            // 避免控制器属性生效前或首帧绘制前出现默认白底闪烁
+            this.currentTheme = this.viewModel.ThemeBroker.Current;
+            this.currentPreferences = this.viewModel.Preferences.Clone();
+            ApplyEnvironmentBackgroundColor(this.currentTheme);
+            BrowserNativeWindow.SetBackgroundColor(ParseBackgroundColor(this.currentTheme.Background));
             if (!this.nativeWindow.Create(parentHandle))
             {
                 this.viewModel.ReportError("无法创建网页渲染窗口", false);
@@ -178,25 +211,74 @@ public partial class BrowserPanel : UserControl, IBrowserHost
                 return;
             }
             this.controller = createdController;
+            try
+            {
+                this.controller.IsVisible = false;
+            }
+            catch
+            {
+                // 忽略初始隐藏异常
+            }
             this.webView = createdController.CoreWebView2;
+            try
+            {
+                // 禁用 WebView2 默认错误页，避免导航失败时闪现默认白底错误页
+                this.webView.Settings.IsBuiltInErrorPageEnabled = false;
+            }
+            catch
+            {
+                // 忽略设置异常
+            }
             this.currentTheme = this.viewModel.ThemeBroker.Current;
             this.currentPreferences = this.viewModel.Preferences.Clone();
             this.viewModel.ThemeBroker.Changed -= this.OnThemeBrokerChanged;
             this.viewModel.ThemeBroker.Changed += this.OnThemeBrokerChanged;
             this.ReloadRules();
             this.WireWebViewEvents();
-            this.ApplyThemeToWebView();
-            this.UpdateNativeBounds(true);
+            // 先应用控制器默认背景与配色方案（此时尚未注册文档脚本，不执行页面脚本）
+            this.ApplyControllerTheme();
 
-            string configScript = "window.__TTE_THEME__ = " + this.currentTheme.ToJsonLiteral() + ";";
-            await this.webView.AddScriptToExecuteOnDocumentCreatedAsync(configScript + "\n" + BrowserAssetLoader.BootstrapScript);
+            // 文档创建脚本顺序：必须先注册 DarkReader，再注册主题配置 + 启动脚本，
+            // 启动脚本才能在文档创建阶段同步启用 DarkReader 并铺设主题遮罩
             await this.webView.AddScriptToExecuteOnDocumentCreatedAsync(BrowserAssetLoader.DarkReaderScript);
             if (this.disposed)
             {
                 return;
             }
-            this.viewModel.AttachHost(this);
+            BrowserThemeConfig initialTheme = this.currentTheme;
+            await this.webView.AddScriptToExecuteOnDocumentCreatedAsync(BrowserAssetLoader.BuildDocumentThemeScript(initialTheme));
+            if (this.disposed)
+            {
+                return;
+            }
+            this.documentTheme = initialTheme;
+            this.documentScriptsReady = true;
+            // 注册期间主题可能已经变化，先补齐面向后续文档的主题覆盖脚本
+            await this.SyncThemeOverrideScriptAsync();
+            if (this.disposed)
+            {
+                return;
+            }
+
+            // 控制器创建时已有的起始 about:blank 文档未经过文档创建脚本，需要在显示前手动注入启动脚本，
+            // 让初始空白页也带程序主题背景；后续导航与子框架由已注册的文档创建脚本自动处理
+            this.currentTheme = this.viewModel.ThemeBroker.Current;
+            this.ApplyControllerTheme();
+            await this.ExecuteScriptAsync(BrowserAssetLoader.BuildDocumentThemeScript(this.currentTheme));
+            if (this.disposed)
+            {
+                return;
+            }
+            this.currentTheme = this.viewModel.ThemeBroker.Current;
+            await this.ExecuteScriptAsync(BrowserThemeBroker.BuildApplyScript(this.currentTheme));
+            if (this.disposed)
+            {
+                return;
+            }
+            this.surfaceReady = true;
             this.initialized = true;
+            this.UpdateNativeBounds(true);
+            this.viewModel.AttachHost(this);
             if (!string.IsNullOrWhiteSpace(this.pendingNavigateUrl))
             {
                 string pending = this.pendingNavigateUrl;
@@ -206,11 +288,13 @@ public partial class BrowserPanel : UserControl, IBrowserHost
         }
         catch (WebView2RuntimeNotFoundException)
         {
+            this.ReleaseWebViewResources();
             this.viewModel?.ReportError("缺少 WebView2 运行时", true);
         }
         catch (Exception error)
         {
             UiLogger.Log("内置浏览器", "初始化 WebView2 失败：" + error.Message);
+            this.ReleaseWebViewResources();
             this.viewModel?.ReportError("初始化内置浏览器失败：" + error.Message, false);
         }
         finally
@@ -290,6 +374,14 @@ public partial class BrowserPanel : UserControl, IBrowserHost
             e.Cancel = true;
             this.viewModel.ReportError("已阻止不支持的地址：" + e.Uri, false);
             return;
+        }
+        // 每次新导航递增代次：用于让「默认阅读模式」在同一次页面加载中最多自动进入一次
+        this.navigationGeneration++;
+        this.ApplyControllerTheme();
+        if (this.documentScriptsReady)
+        {
+            // 导航开始瞬间兜底同步主题覆盖脚本，确保已切换的主题能作用到即将创建的文档
+            _ = this.SyncThemeOverrideScriptAsync();
         }
         this.viewModel.UpdateLoading(true);
     }
@@ -418,6 +510,8 @@ public partial class BrowserPanel : UserControl, IBrowserHost
     /// <summary>
     /// 页面加载完成后用 Readability 在 DOM 克隆上探测正文可提取性，
     /// 用于进入阅读模式前更新菜单可用性；探测本身失败时保持乐观可用，点击提取仍有失败兜底。
+    /// 当偏好「默认启用阅读模式」开启且页面可读时，自动进入阅读模式（每次导航只自动尝试一次，
+    /// 用户手动切回网页模式后不会被同一次加载的探测再次拉回阅读模式）。
     /// </summary>
     private async Task ProbeReaderAvailabilityAsync()
     {
@@ -453,6 +547,15 @@ public partial class BrowserPanel : UserControl, IBrowserHost
                 }
             }
             this.viewModel.ReportReaderAvailability(available);
+            if (available
+                && this.currentPreferences.ReaderModeByDefault
+                && !this.viewModel.IsReaderMode
+                && this.autoReaderAttemptedGeneration != this.navigationGeneration)
+            {
+                this.autoReaderAttemptedGeneration = this.navigationGeneration;
+                UiLogger.Log("内置浏览器", "默认阅读模式：页面可读，自动进入阅读模式 地址=" + source);
+                this.EnterReader();
+            }
         }
         catch
         {
@@ -655,6 +758,19 @@ public partial class BrowserPanel : UserControl, IBrowserHost
         if (this.viewModel != null)
         {
             this.viewModel.PropertyChanged -= this.OnViewModelPropertyChanged;
+        }
+        this.ReleaseWebViewResources();
+    }
+
+    /// <summary>释放 WebView2 控制器、原生子窗口与事件订阅（不改变 disposed 标记，可供初始化失败重试复用）。</summary>
+    private void ReleaseWebViewResources()
+    {
+        this.documentScriptsReady = false;
+        this.themeOverrideScriptId = string.Empty;
+        this.documentTheme = BrowserThemeConfig.Dark;
+        this.surfaceReady = false;
+        if (this.viewModel != null)
+        {
             this.viewModel.ThemeBroker.Changed -= this.OnThemeBrokerChanged;
             this.viewModel.DetachHost(this);
         }
@@ -728,8 +844,9 @@ public partial class BrowserPanel : UserControl, IBrowserHost
         _ = this.ExecuteScriptAsync(script);
     }
 
-    private void ApplyThemeToWebView()
+    private void ApplyControllerTheme()
     {
+        BrowserNativeWindow.SetBackgroundColor(ParseBackgroundColor(this.currentTheme.Background));
         if (this.webView == null || this.controller == null)
         {
             return;
@@ -745,7 +862,84 @@ public partial class BrowserPanel : UserControl, IBrowserHost
         {
             // 主题设置失败不影响浏览
         }
+    }
+
+    private void ApplyThemeToWebView()
+    {
+        this.ApplyControllerTheme();
+        if (this.webView == null || this.controller == null)
+        {
+            return;
+        }
         _ = this.ExecuteScriptAsync(BrowserThemeBroker.BuildApplyScript(this.currentTheme));
+    }
+
+    /// <summary>
+    /// 把当前主题同步为面向后续文档创建的持久覆盖脚本：先追加新覆盖脚本，再移除旧覆盖脚本，
+    /// 保证任意时刻都有且仅有一份最新主题配置作用于后续导航与子框架。
+    /// </summary>
+    private async Task SyncThemeOverrideScriptAsync()
+    {
+        if (this.syncingThemeScript || !this.documentScriptsReady || this.webView == null || this.disposed)
+        {
+            return;
+        }
+        this.syncingThemeScript = true;
+        try
+        {
+            while (!this.disposed && this.webView != null)
+            {
+                BrowserThemeConfig target = this.currentTheme;
+                if (string.Equals(target.ToJsonLiteral(), this.documentTheme.ToJsonLiteral(), StringComparison.Ordinal))
+                {
+                    break;
+                }
+                string newId;
+                try
+                {
+                    newId = await this.webView.AddScriptToExecuteOnDocumentCreatedAsync(
+                        BrowserThemeBroker.BuildApplyScript(target));
+                }
+                catch
+                {
+                    break;
+                }
+                if (this.disposed || this.webView == null)
+                {
+                    break;
+                }
+                string oldId = this.themeOverrideScriptId;
+                this.themeOverrideScriptId = newId;
+                this.documentTheme = target;
+                if (!string.IsNullOrEmpty(oldId))
+                {
+                    try
+                    {
+                        this.webView.RemoveScriptToExecuteOnDocumentCreated(oldId);
+                    }
+                    catch
+                    {
+                        // 忽略移除旧脚本异常
+                    }
+                }
+            }
+        }
+        finally
+        {
+            this.syncingThemeScript = false;
+        }
+    }
+
+    private static void ApplyEnvironmentBackgroundColor(BrowserThemeConfig theme)
+    {
+        try
+        {
+            Environment.SetEnvironmentVariable(DefaultBackgroundEnvironmentVariable, theme.ToEnvironmentBackgroundColor());
+        }
+        catch
+        {
+            // 环境变量不可用时仍会在控制器创建后立即设置 DefaultBackgroundColor
+        }
     }
 
     private static System.Drawing.Color ParseBackgroundColor(string hex)
@@ -771,7 +965,12 @@ public partial class BrowserPanel : UserControl, IBrowserHost
     private void OnThemeBrokerChanged(object? sender, BrowserThemeConfig config)
     {
         this.currentTheme = config;
-        this.ApplyThemeToWebView();
+        this.ApplyControllerTheme();
+        _ = this.ExecuteScriptAsync(BrowserThemeBroker.BuildApplyScript(this.currentTheme));
+        if (this.documentScriptsReady)
+        {
+            _ = this.SyncThemeOverrideScriptAsync();
+        }
     }
 
     // ======== 原生窗口 bounds 同步 ========
@@ -789,6 +988,7 @@ public partial class BrowserPanel : UserControl, IBrowserHost
             return;
         }
         bool visible = this.panelActive && this.IsVisible && this.viewModel != null && !this.viewModel.HasError
+            && this.surfaceReady && this.controller != null
             && this.Bounds.Width > 1 && this.Bounds.Height > 1;
         if (!visible)
         {
@@ -829,11 +1029,11 @@ public partial class BrowserPanel : UserControl, IBrowserHost
         this.lastWidth = width;
         this.lastHeight = height;
         this.lastNativeVisible = true;
-        this.nativeWindow.SetBounds(x, y, width, height, true);
         if (this.controller != null)
         {
             try
             {
+                // 先配置控制器尺寸与可见性，最后显示原生父窗口，避免暴露未就绪的空白子窗口
                 this.controller.Bounds = new System.Drawing.Rectangle(0, 0, width, height);
                 this.controller.IsVisible = true;
             }
@@ -842,6 +1042,7 @@ public partial class BrowserPanel : UserControl, IBrowserHost
                 // 忽略 bounds 设置异常
             }
         }
+        this.nativeWindow.SetBounds(x, y, width, height, true);
     }
 
     // ======== 状态页按钮 ========
@@ -866,7 +1067,7 @@ public partial class BrowserPanel : UserControl, IBrowserHost
             return;
         }
         this.viewModel.ReportError(string.Empty, false);
-        if (this.webView != null)
+        if (this.webView != null && this.initialized)
         {
             this.Reload();
             return;

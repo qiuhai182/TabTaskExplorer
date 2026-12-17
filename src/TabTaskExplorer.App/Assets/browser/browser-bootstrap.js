@@ -1,16 +1,52 @@
 ﻿/*
- * TabTaskExplorer 内置浏览器启动脚本：文档创建时注入。
- * 负责：主题背景防白闪、DarkReader 深色注入、浅色强制变换、禁图/广告元素隐藏、消息桥。
- * 配置通过 window.__TTE_THEME__ 注入（每次导航前由 C# 更新）。
+ * TabTaskExplorer 内置浏览器启动脚本：文档创建时注入（必须注册在 DarkReader 脚本之后）。
+ * 负责：全链路防白闪（不透明主题遮罩 + 根背景 + DarkReader 文档创建期启用）、
+ * 程序主题强制换色、浅色强制变换、禁图/广告元素隐藏、消息桥。
+ * 配置通过 window.__TTE_THEME__ 注入（首次注册与主题变化后的覆盖脚本都会更新）。
  */
 (function () {
   'use strict';
+  var DEFAULT_THEME = {
+    isDark: true,
+    background: '#191919',
+    text: '#E8E8E8',
+    accent: '#4CC2FF',
+    scrollbar: '#515151',
+    border: '#515151',
+    lightBackground: '#FFFFFF',
+    lightText: '#1C1C1C'
+  };
+
   var state = {
-    theme: window.__TTE_THEME__ || { isDark: true, background: '#191919', text: '#E8E8E8', accent: '#4CC2FF', scrollbar: '#515151', border: '#515151' },
+    theme: null,
     restoreOriginal: false,
     blockImages: false,
-    adSelectors: []
+    adSelectors: [],
+    coverPending: false,
+    readyPhase: false,
+    prePhaseApplied: false,
+    appliedKey: '',
+    darkReaderKey: ''
   };
+
+  function normalizeTheme(t) {
+    var result = {};
+    for (var key in DEFAULT_THEME) {
+      if (Object.prototype.hasOwnProperty.call(DEFAULT_THEME, key)) {
+        result[key] = (t && t[key] !== undefined && t[key] !== null) ? t[key] : DEFAULT_THEME[key];
+      }
+    }
+    return result;
+  }
+
+  function themeSignature(t) {
+    return JSON.stringify([
+      !!t.isDark, t.background, t.text, t.accent, t.scrollbar, t.border,
+      t.lightBackground, t.lightText
+    ]);
+  }
+
+  state.theme = normalizeTheme(window.__TTE_THEME__);
 
   function ensureStyle(id) {
     var el = document.getElementById(id);
@@ -18,7 +54,10 @@
       el = document.createElement('style');
       el.id = id;
       el.setAttribute('data-tte', '1');
-      (document.head || document.documentElement).appendChild(el);
+      var parent = document.head || document.documentElement;
+      if (parent) {
+        parent.appendChild(el);
+      }
     }
     return el;
   }
@@ -28,6 +67,54 @@
     if (el && el.parentNode) {
       el.parentNode.removeChild(el);
     }
+  }
+
+  // 首帧保护：文档解析期间用不透明主题色遮罩覆盖视口，DOMContentLoaded 完成换色后再移除。
+  // 遮罩只用于视觉过渡，不拦截事件，也不会被页面样式穿透（行内 !important 固定）。
+  function ensureThemeCover(theme) {
+    var root = document.documentElement;
+    if (!root) { return null; }
+    var cover = document.getElementById('tte-theme-cover');
+    if (!cover) {
+      cover = document.createElement('div');
+      cover.id = 'tte-theme-cover';
+      cover.setAttribute('data-tte', '1');
+      var style = cover.style;
+      style.setProperty('position', 'fixed', 'important');
+      style.setProperty('left', '0', 'important');
+      style.setProperty('top', '0', 'important');
+      style.setProperty('right', '0', 'important');
+      style.setProperty('bottom', '0', 'important');
+      style.setProperty('width', '100vw', 'important');
+      style.setProperty('height', '100vh', 'important');
+      style.setProperty('z-index', '2147483647', 'important');
+      style.setProperty('pointer-events', 'none', 'important');
+      style.setProperty('display', 'block', 'important');
+      style.setProperty('transition', 'none', 'important');
+      style.setProperty('margin', '0', 'important');
+      style.setProperty('padding', '0', 'important');
+      style.setProperty('border', '0', 'important');
+      root.appendChild(cover);
+    }
+    var background = state.restoreOriginal ? (theme.lightBackground || '#FFFFFF') : theme.background;
+    cover.style.setProperty('background-color', background, 'important');
+    return cover;
+  }
+
+  function setThemeCoverColor(theme) {
+    var cover = document.getElementById('tte-theme-cover');
+    if (!cover) { return; }
+    var background = state.restoreOriginal ? (theme.lightBackground || '#FFFFFF') : theme.background;
+    cover.style.setProperty('background-color', background, 'important');
+  }
+
+  function removeThemeCover() {
+    try {
+      var cover = document.getElementById('tte-theme-cover');
+      if (cover && cover.parentNode) {
+        cover.parentNode.removeChild(cover);
+      }
+    } catch (e) { }
   }
 
   function parseColorLuminance(color) {
@@ -44,6 +131,13 @@
 
   // 检测页面是否为原生深色页（用于浅色强制变换）
   function detectDarkPage() {
+    // 检测期间临时移除启动根背景，避免强制浅色底掩盖页面自身的 html 背景
+    var boot = document.getElementById('tte-boot-style');
+    var bootParent = boot ? boot.parentNode : null;
+    var bootNext = boot ? boot.nextSibling : null;
+    if (boot && bootParent) {
+      bootParent.removeChild(boot);
+    }
     try {
       var total = 0;
       var weight = 0;
@@ -55,6 +149,7 @@
       var limit = Math.min(nodes.length, 120);
       for (var i = 0; i < limit; i++) {
         var node = nodes[i];
+        if (node.getAttribute && node.getAttribute('data-tte') === '1') { continue; }
         var rect = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
         if (!rect || rect.width * rect.height < 4000) { continue; }
         var lum = parseColorLuminance(getComputedStyle(node).backgroundColor);
@@ -64,129 +159,202 @@
       return (total / weight) < 0.42;
     } catch (e) {
       return false;
-    }
-  }
-
-  // Per-site exceptions: known dark-themed app pages.
-  // These sites have their own dark/light toggle or are designed to stay dark.
-  // We preserve their original colors instead of forcing light.
-  var FORCE_LIGHT_EXCEPTIONS = [
-    'github.com',
-    'discord.com',
-    'stackoverflow.com',
-    'notion.so',
-    'vscode.dev',
-    'chatgpt.com',
-    'claude.ai',
-    'x.com',
-    'twitter.com'
-  ];
-
-  function isForceLightException() {
-    try {
-      var host = location.hostname.toLowerCase();
-      for (var i = 0; i < FORCE_LIGHT_EXCEPTIONS.length; i++) {
-        var exc = FORCE_LIGHT_EXCEPTIONS[i];
-        if (host === exc || host.endsWith('.' + exc)) {
-          return true;
+    } finally {
+      if (boot && bootParent) {
+        if (bootNext && bootNext.parentNode === bootParent) {
+          bootParent.insertBefore(boot, bootNext);
+        } else {
+          bootParent.appendChild(boot);
         }
       }
-    } catch (e) {}
-    return false;
+    }
   }
 
+  // 深色原生页翻浅色：DarkReader mode:0（浅色动态变换）。
+  // 无论站点自身配色方案如何，一律跟随程序浅色主题；复杂页面可使用“此页临时还原网页原色”手动回退。
   function applyForceLight(theme) {
-    if (isForceLightException()) {
-      // 例外站点：不强制，还原原色
-      document.documentElement.classList.remove('tte-force-light');
-      removeStyle('tte-force-light-style');
-      if (window.DarkReader && window.DarkReader.isEnabled && window.DarkReader.isEnabled()) {
-        try { window.DarkReader.disable(); } catch (e) { }
-      }
-      return;
-    }
     if (!detectDarkPage()) {
       document.documentElement.classList.remove('tte-force-light');
       removeStyle('tte-force-light-style');
       // 浅色原生页：确保 DarkReader 已关闭
-      if (window.DarkReader && window.DarkReader.isEnabled && window.DarkReader.isEnabled()) {
-        try { window.DarkReader.disable(); } catch (e) { }
-      }
+      disableDarkReader();
       return;
     }
     document.documentElement.classList.add('tte-force-light');
-    // 用 DarkReader mode:0（浅色动态变换）做主要处理。
-    // DarkReader 的浅色模式会把所有 CSS 颜色的亮度映射到 lightScheme 背景与文字 pole 之间，
-    // 深色背景会被映射到接近白色、亮色文字映射到接近深色——比全局 CSS filter invert+hue-rotate 准确得多。
-    if (window.DarkReader) {
-      try {
-        window.DarkReader.enable({
-          mode: 0,
-          brightness: 100,
-          contrast: 100,
-          grayscale: 0,
-          sepia: 0,
-          darkSchemeBackgroundColor: theme.background,
-          darkSchemeTextColor: theme.text,
-          lightSchemeBackgroundColor: theme.lightBackground || '#FFFFFF',
-          lightSchemeTextColor: theme.lightText || '#1C1C1C',
-          selectionColor: theme.accent,
-          scrollbarColor: theme.scrollbar,
-          styleSystemControls: true
-        });
-      } catch (e) {}
-    }
+    enableDarkReader(theme, 0);
     // 补充 CSS：对图片/视频/Canvas/SVG 做反色（DarkReader 不处理位图资源），
     // 但不再 hue-rotate 避免色相偏移。
     var css = 'html.tte-force-light img,html.tte-force-light video,html.tte-force-light canvas,html.tte-force-light picture,html.tte-force-light svg{filter:invert(1) !important;}';
     ensureStyle('tte-force-light-style').textContent = css;
   }
 
-  function applyTheme(theme) {
-    if (theme) { state.theme = theme; }
-    var t = state.theme;
+  // 阅读模式覆盖层同样使用程序主题：主题切换时同步更新已打开的阅读层 CSS 变量
+  function syncReaderTheme(t) {
     try {
-      document.documentElement.style.colorScheme = t.isDark ? 'dark' : 'light';
+      var host = document.getElementById('tte-reader-host');
+      if (!host) { return; }
+      host.style.setProperty('--tte-reader-bg', t.background);
+      host.style.setProperty('--tte-reader-fg', t.text);
+      host.style.setProperty('--tte-reader-accent', t.accent);
+      host.style.setProperty('--tte-reader-border', t.border);
     } catch (e) { }
+  }
+
+  function darkReaderOptions(theme, mode) {
+    return {
+      mode: mode,
+      brightness: 100,
+      contrast: 100,
+      grayscale: 0,
+      sepia: 0,
+      darkSchemeBackgroundColor: theme.background,
+      darkSchemeTextColor: theme.text,
+      lightSchemeBackgroundColor: theme.lightBackground || '#FFFFFF',
+      lightSchemeTextColor: theme.lightText || '#1C1C1C',
+      selectionColor: theme.accent,
+      scrollbarColor: theme.scrollbar,
+      styleSystemControls: true,
+      // 文档尚未可见（隐藏标签/解析阶段）时也立即生成动态样式，配合主题遮罩避免首帧原色
+      immediateModify: true
+    };
+  }
+
+  function enableDarkReader(theme, mode) {
+    if (!window.DarkReader) {
+      state.darkReaderKey = '';
+      return;
+    }
+    try {
+      var options = darkReaderOptions(theme, mode);
+      var key = mode + ':' + JSON.stringify(options);
+      if (state.darkReaderKey === key
+          && window.DarkReader.isEnabled
+          && window.DarkReader.isEnabled()) {
+        return;
+      }
+      // 配置或模式变化时先清理旧主题，再同步启用新主题，避免残留旧动态样式观察器
+      if (window.DarkReader.isEnabled && window.DarkReader.isEnabled()) {
+        window.DarkReader.disable();
+      }
+      window.DarkReader.enable(options);
+      state.darkReaderKey = key;
+    } catch (e) {
+      state.darkReaderKey = '';
+    }
+  }
+
+  function disableDarkReader() {
+    try {
+      if (window.DarkReader && window.DarkReader.isEnabled && window.DarkReader.isEnabled()) {
+        window.DarkReader.disable();
+      }
+    } catch (e) { }
+    state.darkReaderKey = '';
+  }
+
+  function applyBootStyle(theme) {
+    ensureStyle('tte-boot-style').textContent =
+      'html{background-color:' + theme.background + ' !important;color-scheme:' + (theme.isDark ? 'dark' : 'light') + ';}';
+  }
+
+  function setColorScheme(theme) {
+    try {
+      document.documentElement.style.colorScheme = theme.isDark ? 'dark' : 'light';
+    } catch (e) { }
+  }
+
+  // 文档解析阶段（DOMContentLoaded 之前）：只做不透明主题铺垫与遮罩，
+  // 深色主题提前在文档创建期启用 DarkReader；浅色强制变换等 DOM 可用后在 ready 阶段一次完成。
+  function applyPrePhase(theme) {
+    setColorScheme(theme);
+    if (!document.documentElement) { return; }
+    if (state.restoreOriginal) {
+      removeThemeCover();
+      return;
+    }
+    ensureThemeCover(theme);
+    applyBootStyle(theme);
+    // 若遮罩仍在（等待首帧移除），主题切换时同步更新其背景色，避免残留旧主题色
+    setThemeCoverColor(theme);
+    if (theme.isDark) {
+      document.documentElement.classList.remove('tte-force-light');
+      removeStyle('tte-force-light-style');
+      enableDarkReader(theme, 1);
+    } else {
+      document.documentElement.classList.remove('tte-force-light');
+      removeStyle('tte-force-light-style');
+      disableDarkReader();
+    }
+    syncReaderTheme(theme);
+  }
+
+  // 完整主题应用（DOMContentLoaded 之后或运行时主题切换）
+  function applyFullPhase(theme) {
+    setColorScheme(theme);
+    if (!document.documentElement) { return; }
     if (state.restoreOriginal) {
       document.documentElement.classList.remove('tte-force-light');
       removeStyle('tte-force-light-style');
       removeStyle('tte-boot-style');
-      if (window.DarkReader && window.DarkReader.isEnabled && window.DarkReader.isEnabled()) {
-        try { window.DarkReader.disable(); } catch (e) { }
-      }
+      removeThemeCover();
+      disableDarkReader();
+      syncReaderTheme(theme);
       return;
     }
-    // 防白闪：先固定根背景
-    ensureStyle('tte-boot-style').textContent = 'html{background-color:' + t.background + ' !important;}';
-    if (t.isDark) {
+    applyBootStyle(theme);
+    // 若遮罩仍在（等待首帧移除），主题切换时同步更新其背景色，避免残留旧主题色
+    setThemeCoverColor(theme);
+    if (theme.isDark) {
       document.documentElement.classList.remove('tte-force-light');
       removeStyle('tte-force-light-style');
-      if (window.DarkReader) {
+      enableDarkReader(theme, 1);
+    } else {
+      // 先关闭深色动态样式，再按页面原色判断是否需要翻浅
+      disableDarkReader();
+      applyForceLight(theme);
+    }
+    syncReaderTheme(theme);
+  }
+
+  function applyTheme(theme, force) {
+    if (theme) { state.theme = normalizeTheme(theme); }
+    var t = state.theme;
+    var key = themeSignature(t) + '|' + (state.restoreOriginal ? '1' : '0');
+    if (!state.readyPhase) {
+      state.appliedKey = '';
+      applyPrePhase(t);
+      return;
+    }
+    if (!force && key === state.appliedKey) {
+      return;
+    }
+    applyFullPhase(t);
+    state.appliedKey = key;
+  }
+
+  function broadcastTheme(theme) {
+    try {
+      var targetTheme = theme || state.theme;
+      var frames = window.frames || [];
+      for (var i = 0; i < frames.length; i++) {
         try {
-          window.DarkReader.enable({
-            mode: 1,
-            brightness: 100,
-            contrast: 100,
-            grayscale: 0,
-            sepia: 0,
-            darkSchemeBackgroundColor: t.background,
-            darkSchemeTextColor: t.text,
-            lightSchemeBackgroundColor: t.lightBackground || '#FFFFFF',
-            lightSchemeTextColor: t.lightText || '#1C1C1C',
-            selectionColor: t.accent,
-            scrollbarColor: t.scrollbar,
-            styleSystemControls: true
-          });
+          frames[i].postMessage({ __tteThemeMessage: 1, theme: targetTheme }, '*');
         } catch (e) { }
       }
-    } else {
-      if (window.DarkReader && window.DarkReader.isEnabled && window.DarkReader.isEnabled()) {
-        try { window.DarkReader.disable(); } catch (e) { }
-      }
-      applyForceLight(t);
-    }
+    } catch (e) { }
   }
+
+  // 子框架接收顶层主题广播（仅接受来自父窗口的消息；顶层窗口忽略，避免页面伪造主题）
+  window.addEventListener('message', function (event) {
+    try {
+      if (window.parent === window) { return; }
+      var data = event && event.data;
+      if (!data || data.__tteThemeMessage !== 1 || !data.theme) { return; }
+      if (event.source !== window.parent) { return; }
+      applyTheme(data.theme, true);
+      broadcastTheme(data.theme);
+    } catch (e) { }
+  });
 
   function applyAdblock(selectors, blockImages) {
     state.adSelectors = selectors || [];
@@ -215,22 +383,72 @@
 
   window.__tteTheme = {
     apply: applyTheme,
+    broadcast: broadcastTheme,
     setRestoreOriginal: function (value) {
       state.restoreOriginal = !!value;
-      applyTheme(state.theme);
+      applyTheme(state.theme, true);
     },
     getState: function () { return state; }
   };
   window.__tteAdblock = { apply: applyAdblock };
   window.__tteBridge = { send: send };
 
-  applyTheme(state.theme);
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () {
-      applyTheme(state.theme);
-      if (state.adSelectors.length > 0 || state.blockImages) {
-        applyAdblock(state.adSelectors, state.blockImages);
+  function onDocumentReady() {
+    var hadCover = state.coverPending;
+    state.readyPhase = true;
+    state.coverPending = false;
+    applyTheme(state.theme, true);
+    if (hadCover && typeof requestAnimationFrame === 'function') {
+      // 延后到下一帧绘制前移除遮罩：让页面 DOMContentLoaded 处理函数与 DarkReader 观察器先完成
+      try {
+        requestAnimationFrame(function () {
+          try { removeThemeCover(); } catch (e) { }
+        });
+      } catch (e) {
+        removeThemeCover();
       }
-    }, { once: true });
+    } else {
+      removeThemeCover();
+    }
+    if (state.adSelectors.length > 0 || state.blockImages) {
+      applyAdblock(state.adSelectors, state.blockImages);
+    }
+  }
+
+  function applyPrePhaseIfDocumentReady() {
+    if (!document.documentElement) { return false; }
+    if (state.readyPhase) { return true; }
+    if (!state.prePhaseApplied) {
+      state.prePhaseApplied = true;
+      state.coverPending = true;
+      applyTheme(state.theme, true);
+    }
+    return true;
+  }
+
+  state.coverPending = document.readyState === 'loading';
+  if (state.coverPending) {
+    // 文档创建阶段 <html> 可能尚未创建：先尝试立即铺设；否则监听 document 子节点，
+    // 根元素一出现立即铺设主题遮罩与根背景（早于首帧绘制），避免白底/原色闪现。
+    if (!applyPrePhaseIfDocumentReady()) {
+      if (typeof MutationObserver === 'function') {
+        try {
+          var rootObserver = new MutationObserver(function () {
+            if (applyPrePhaseIfDocumentReady()) {
+              try { rootObserver.disconnect(); } catch (e) { }
+            }
+          });
+          rootObserver.observe(document, { childList: true });
+        } catch (e) { }
+      }
+      document.addEventListener('readystatechange', function () {
+        if (!state.readyPhase) {
+          applyPrePhaseIfDocumentReady();
+        }
+      });
+    }
+    document.addEventListener('DOMContentLoaded', onDocumentReady, { once: true });
+  } else {
+    onDocumentReady();
   }
 })();

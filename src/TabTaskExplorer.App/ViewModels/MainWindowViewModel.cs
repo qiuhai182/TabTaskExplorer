@@ -2677,9 +2677,14 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
             + " 截图延迟秒数=" + this.Settings.CaptureDelaySeconds
             + " 录屏帧率=" + this.Settings.CaptureRecordFps
             + " 录屏画质=" + this.Settings.CaptureRecordQuality
+            + " 默认阅读模式=" + this.Settings.Browser.ReaderModeByDefault
+            + " 不显示图片=" + this.Settings.Browser.BlockImages
+            + " 拦截广告=" + this.Settings.Browser.BlockAds
             + " FFmpeg路径=" + (string.IsNullOrEmpty(this.Settings.FfmpegPath) ? "自动查找" : this.Settings.FfmpegPath));
         this.SyncViewSettings();
         this.ApplyWebServiceSettings();
+        // 设置窗口可能直接修改了内置浏览器偏好：广播给已打开的网页会话，随后再按新设置刷新标签
+        this.browserPreferencesService?.NotifyChanged();
         foreach (object tab in this.Tabs)
         {
             if (tab is FileTabViewModel fileTab)

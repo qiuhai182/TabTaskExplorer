@@ -10,6 +10,7 @@ using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using TabTaskExplorer.App.Services;
+using TabTaskExplorer.App.Services.Browser;
 using TabTaskExplorer.Kernel.Abstractions;
 using TabTaskExplorer.Kernel.Media;
 using TabTaskExplorer.Kernel.Models;
@@ -100,11 +101,20 @@ public partial class SettingsWindow : Window
     /// <summary>「基本设置」分页在左侧分页列表中的序号。</summary>
     public const int BasicSectionIndex = 0;
 
+    /// <summary>「内置浏览器」分页在左侧分页列表中的序号。</summary>
+    public const int BrowserSectionIndex = 7;
+
     /// <summary>「右键菜单」分页在左侧分页列表中的序号。</summary>
-    public const int RightMenuSectionIndex = 7;
+    public const int RightMenuSectionIndex = 8;
 
     /// <summary>「启动项管理」分页在左侧分页列表中的序号。</summary>
-    public const int StartupSectionIndex = 8;
+    public const int StartupSectionIndex = 9;
+
+    /// <summary>「截图与录屏」分页在左侧分页列表中的序号。</summary>
+    public const int CaptureSectionIndex = 10;
+
+    /// <summary>「关于」分页在左侧分页列表中的序号。</summary>
+    public const int AboutSectionIndex = 11;
 
     public SettingsWindow()
     {
@@ -157,6 +167,7 @@ public partial class SettingsWindow : Window
             }
         }
         this.InitializeWebSettings(settings);
+        this.LoadBrowserSettings(settings);
         this.LoadShortcuts(settings);
         this.LoadCaptureSettings();
         if (!string.IsNullOrEmpty(captureEnvironmentText))
@@ -264,7 +275,7 @@ public partial class SettingsWindow : Window
         // XAML 初始化时 ListBox 会因第一项 IsSelected="True" 触发本事件，此时各分页容器尚未创建，直接跳过
         if (this.BasicPage == null || this.MousePage == null || this.FilePage == null
             || this.EditorPage == null || this.OpenWithPage == null || this.MediaPage == null
-            || this.WebPage == null || this.RightMenuPage == null || this.StartupPage == null
+            || this.WebPage == null || this.BrowserPage == null || this.RightMenuPage == null || this.StartupPage == null
             || this.CapturePage == null || this.AboutPage == null)
         {
             UiLogger.Log("设置窗口", "分页切换：初始化阶段分页容器尚未创建，跳过 index=" + index);
@@ -282,22 +293,23 @@ public partial class SettingsWindow : Window
         this.OpenWithPage.IsVisible = index == 4;
         this.MediaPage.IsVisible = index == 5;
         this.WebPage.IsVisible = index == 6;
+        this.BrowserPage.IsVisible = index == BrowserSectionIndex;
         this.RightMenuPage.IsVisible = index == RightMenuSectionIndex;
         this.StartupPage.IsVisible = index == StartupSectionIndex;
-        this.CapturePage.IsVisible = index == 9;
-        this.AboutPage.IsVisible = index == 10;
+        this.CapturePage.IsVisible = index == CaptureSectionIndex;
+        this.AboutPage.IsVisible = index == AboutSectionIndex;
         if (index == 5 && !this.mediaPageLoaded)
         {
             this.LoadMediaSettings();
         }
-        if (index == 9 && !this.capturePageLoaded)
+        if (index == CaptureSectionIndex && !this.capturePageLoaded)
         {
             this.LoadCaptureSettings();
         }
-        if (index == 7 && !this.systemMenuLoaded)
+        if (index == RightMenuSectionIndex && !this.systemMenuLoaded)
         {
             this.LoadSystemMenuList();
-            UiLogger.Log("设置窗口", "分页切换：index=7 分组=" + this.GetSelectedGroupText()
+            UiLogger.Log("设置窗口", "分页切换：index=" + RightMenuSectionIndex + " 分组=" + this.GetSelectedGroupText()
                 + " 状态=" + this.GetSelectedStatusText()
                 + " 搜索词=" + this.GetSearchText()
                 + " 结果=成功，已首次加载系统右键菜单项列表");
@@ -717,6 +729,7 @@ public partial class SettingsWindow : Window
         this.CommitEditorSettings();
         this.CommitOpenRules();
         this.CommitMediaSettings();
+        this.CommitBrowserSettings();
         this.CommitCaptureSettings();
         this.CommitLogSettings();
         AppSettings? settings = this.DataContext as AppSettings;
@@ -761,6 +774,61 @@ public partial class SettingsWindow : Window
         }
         UiLogger.Log("设置窗口", "点击确定：提交设置并关闭");
         this.Close(true);
+    }
+
+    /// <summary>按当前设置回填「内置浏览器」分页的默认偏好控件（只读共享设置，取消不会回写）。</summary>
+    private void LoadBrowserSettings(AppSettings settings)
+    {
+        if (settings.Browser == null)
+        {
+            settings.Browser = new BrowserPreferences();
+        }
+        BrowserPreferences browser = settings.Browser;
+        this.BrowserReaderDefaultBox.IsChecked = browser.ReaderModeByDefault;
+        this.BrowserBlockImagesBox.IsChecked = browser.BlockImages;
+        this.BrowserBlockAdsBox.IsChecked = browser.BlockAds;
+        this.BrowserSearchEngineBox.Text = browser.SearchEngineUrl;
+        this.BrowserReaderFontScaleBox.Text = browser.ReaderFontScale.ToString(
+            System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>提交「内置浏览器」分页的默认偏好；确定后由主窗口保存并广播给已打开的网页会话。</summary>
+    private void CommitBrowserSettings()
+    {
+        AppSettings? settings = this.DataContext as AppSettings;
+        if (settings == null)
+        {
+            return;
+        }
+        if (settings.Browser == null)
+        {
+            settings.Browser = new BrowserPreferences();
+        }
+        BrowserPreferences browser = settings.Browser;
+        browser.ReaderModeByDefault = this.BrowserReaderDefaultBox.IsChecked == true;
+        browser.BlockImages = this.BrowserBlockImagesBox.IsChecked == true;
+        browser.BlockAds = this.BrowserBlockAdsBox.IsChecked == true;
+        browser.SearchEngineUrl = this.BrowserSearchEngineBox.Text ?? string.Empty;
+
+        // 字号容错：先按不变区域性解析，再按当前区域性；无法解析时保持原值由偏好设置钳制范围
+        string scaleText = (this.BrowserReaderFontScaleBox.Text ?? string.Empty).Trim();
+        double scale;
+        bool parsed = double.TryParse(scaleText, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out scale);
+        if (!parsed)
+        {
+            parsed = double.TryParse(scaleText, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.CurrentCulture, out scale);
+        }
+        if (parsed)
+        {
+            browser.ReaderFontScale = scale;
+        }
+        UiLogger.Log("配置更改", "内置浏览器设置：默认阅读模式=" + browser.ReaderModeByDefault
+            + " 不显示图片=" + browser.BlockImages
+            + " 拦截广告=" + browser.BlockAds
+            + " 搜索模板=" + browser.SearchEngineUrl
+            + " 阅读字号缩放=" + browser.ReaderFontScale);
     }
 
     /// <summary>媒体分页是否已经按当前设置初始化过控件。</summary>

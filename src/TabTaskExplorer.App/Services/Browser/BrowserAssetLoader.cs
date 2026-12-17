@@ -42,6 +42,15 @@ public static class BrowserAssetLoader
         get { return ReaderCssAsset.Value; }
     }
 
+    /// <summary>
+    /// 生成注册到文档创建阶段的主题启动脚本：写入当前主题配置并紧跟启动脚本。
+    /// 必须注册在 DarkReader 脚本之后，启动脚本才能在文档创建阶段同步启用主题换色。
+    /// </summary>
+    public static string BuildDocumentThemeScript(BrowserThemeConfig theme)
+    {
+        return "window.__TTE_THEME__ = " + theme.ToJsonLiteral() + ";\n" + BootstrapScript;
+    }
+
     /// <summary>生成注入阅读脚本前的配置脚本（阅读样式与主题配置）。</summary>
     public static string BuildReaderConfigScript(BrowserThemeConfig theme)
     {

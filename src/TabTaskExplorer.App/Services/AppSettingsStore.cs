@@ -361,8 +361,14 @@ public class AppSettings
     /// <summary>上次播放倍速（0.25 - 4.0）。</summary>
     public double MediaRate { get; set; } = 1.0;
 
-    /// <summary>内置浏览器偏好（搜索、禁图、广告拦截、阅读字号、规则文件）；旧配置缺失时自动补齐默认值。</summary>
+    /// <summary>内置浏览器偏好（搜索、禁图、广告拦截、默认阅读模式、阅读字号、规则文件）；旧配置缺失时自动补齐默认值。</summary>
     public BrowserPreferences Browser { get; set; } = new BrowserPreferences();
+
+    /// <summary>
+    /// 内置浏览器默认偏好版本：0 为旧配置；首次升级到 1 时补默认启用阅读模式、不显示图片与广告拦截，
+    /// 之后用户手动修改的值不再被覆盖。
+    /// </summary>
+    public int BrowserDefaultsVersion { get; set; } = 0;
 
     /// <summary>结构化标签会话位置：目录与网页混合；为空时回退旧字段 <see cref="OpenTabPaths"/>。</summary>
     public List<BrowserSessionLocation> OpenTabLocations { get; set; } = new List<BrowserSessionLocation>();
@@ -379,6 +385,9 @@ public class AppSettingsStore
     };
 
     private static readonly object saveLock = new object();
+
+    /// <summary>内置浏览器默认偏好当前版本（1：默认启用阅读模式、不显示图片、拦截广告）。</summary>
+    public const int CurrentBrowserDefaultsVersion = 1;
 
     private readonly string filePath;
 
@@ -424,7 +433,7 @@ public class AppSettingsStore
 
     /// <summary>
     /// 补齐浏览器设置：旧配置没有 Browser 节点时补默认值，非法搜索引擎/字号/规则路径自动修正；
-    /// 同时补齐结构化会话位置列表（旧字段 OpenTabPaths 保持原样）。
+    /// 旧版本配置一次性升级为默认启用阅读模式、不显示图片与广告拦截；同时补齐结构化会话位置列表。
     /// </summary>
     public static void EnsureBrowserSettings(AppSettings settings)
     {
@@ -456,6 +465,14 @@ public class AppSettingsStore
         if (preferences.RuleFilePath == null)
         {
             preferences.RuleFilePath = string.Empty;
+        }
+        if (settings.BrowserDefaultsVersion < CurrentBrowserDefaultsVersion)
+        {
+            // v1：默认启用阅读模式、不显示图片与广告拦截；只迁移一次，之后用户手动修改的值保持不变
+            preferences.ReaderModeByDefault = true;
+            preferences.BlockImages = true;
+            preferences.BlockAds = true;
+            settings.BrowserDefaultsVersion = CurrentBrowserDefaultsVersion;
         }
         if (settings.OpenTabLocations == null)
         {

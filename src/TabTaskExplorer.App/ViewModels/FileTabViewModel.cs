@@ -1484,31 +1484,31 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
         }
 
         string expandedInput = ShellLauncher.ExpandPath(input);
+        string pathInput = expandedInput.Trim().Trim('"');
         string baseDirectory = Directory.Exists(this.currentPath) ? this.currentPath : Environment.CurrentDirectory;
         try
         {
-            // 先按完整输入判断路径，保证含空格且未加引号的目录不会被误拆成命令和参数。
-            string fullInputPath = Path.IsPathFullyQualified(expandedInput)
-                ? expandedInput
-                : Path.GetFullPath(Path.Combine(baseDirectory, expandedInput));
-            if (Directory.Exists(fullInputPath))
+            if (pathInput.Length > 0)
             {
-                this.OpenPath(expandedInput);
-                message = "已打开文件夹：" + expandedInput;
-                return true;
-            }
-            if (File.Exists(fullInputPath))
-            {
-                if (!ShellLauncher.IsProgramOrScript(fullInputPath))
+                // 先按完整输入判断路径，保证含空格且未加引号的目录不会被误拆成命令和参数。
+                string fullInputPath = Path.IsPathFullyQualified(pathInput)
+                    ? pathInput
+                    : Path.GetFullPath(Path.Combine(baseDirectory, pathInput));
+                if (Directory.Exists(fullInputPath))
                 {
-                    // 普通文档路径不属于本次命令启动范围，保持原地址栏行为。
-                    return false;
+                    // 目录使用解析后的完整路径打开，避免相对路径按进程工作目录而不是当前标签目录解析
+                    this.OpenPath(fullInputPath);
+                    message = "已打开文件夹：" + fullInputPath;
+                    return true;
                 }
-
-                FileRow fileRow = new FileRow { FullPath = fullInputPath, IsDirectory = false };
-                this.OpenEntry(fileRow);
-                message = "已按双击规则请求打开程序或脚本：" + fullInputPath;
-                return true;
+                if (File.Exists(fullInputPath))
+                {
+                    // 本机文件统一按双击规则打开：程序与脚本执行，普通文档交系统默认程序，媒体与压缩包走各自的既定入口
+                    FileRow fileRow = new FileRow { FullPath = fullInputPath, IsDirectory = false };
+                    this.OpenEntry(fileRow);
+                    message = "已打开文件：" + fullInputPath;
+                    return true;
+                }
             }
         }
         catch (ArgumentException)

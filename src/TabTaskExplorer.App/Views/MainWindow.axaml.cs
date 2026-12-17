@@ -3363,20 +3363,41 @@ public partial class MainWindow : Window
                     : BrowserAddressClassifier.DefaultSearchEngineUrl;
                 BrowserAddressResult classified = BrowserAddressClassifier.Classify(input, searchTemplate);
                 LocationTabViewModel? locationTab = tab as LocationTabViewModel;
-                if (locationTab != null && classified.Kind != BrowserAddressKind.FilePath)
+                if (classified.Kind == BrowserAddressKind.Command)
+                {
+                    // 命令输入（cmd、powershell、notepad、xxx.exe 等）：交给系统外壳启动，不切换标签当前模式
+                    if (tab.TryOpenAddressInput(input, out string commandMessage))
+                    {
+                        UiLogger.Log("导航行为", "地址栏回车：目标=" + input + " 类型=Command 结果=" + commandMessage);
+                    }
+                    else
+                    {
+                        UiLogger.Log("导航行为", "地址栏回车：目标=" + input + " 类型=Command 结果=未能启动命令，保持当前内容不变");
+                    }
+                }
+                else if (locationTab != null && classified.Kind != BrowserAddressKind.FilePath)
                 {
                     locationTab.NavigateInput(input, searchTemplate);
                     UiLogger.Log("导航行为", "地址栏回车：目标=" + input + " 类型=" + classified.Kind
                         + " 结果=" + (classified.Kind == BrowserAddressKind.Url ? "已在内置浏览器打开" : "已按搜索词打开"));
                 }
-                else if (tab.TryOpenAddressInput(input, out string launchMessage))
-                {
-                    UiLogger.Log("导航行为", "地址栏回车：目标=" + input + " 结果=" + launchMessage);
-                }
                 else
                 {
-                    UiLogger.Log("导航行为", "地址栏回车：目标路径=" + input + " 结果=已在当前标签打开");
-                    tab.OpenPath(classified.Target.Length > 0 ? classified.Target : input);
+                    // file:// 地址使用分类还原出的本地路径；其余输入保留原文，带引号的程序路径与参数由命令拆分逻辑处理
+                    string targetInput = classified.Kind == BrowserAddressKind.FilePath
+                        && !string.IsNullOrEmpty(classified.Target)
+                        && input.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                        ? classified.Target
+                        : input;
+                    if (tab.TryOpenAddressInput(targetInput, out string launchMessage))
+                    {
+                        UiLogger.Log("导航行为", "地址栏回车：目标=" + targetInput + " 类型=" + classified.Kind + " 结果=" + launchMessage);
+                    }
+                    else
+                    {
+                        UiLogger.Log("导航行为", "地址栏回车：目标路径=" + targetInput + " 结果=已在当前标签打开");
+                        tab.OpenPath(classified.Target.Length > 0 ? classified.Target : input);
+                    }
                 }
             }
             else

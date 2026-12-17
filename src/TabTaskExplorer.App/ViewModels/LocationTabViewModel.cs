@@ -192,7 +192,7 @@ public sealed class LocationTabViewModel : FileTabViewModel
     }
 
     /// <summary>
-    /// 统一地址栏导航入口：按分类结果切换目录或网页模式。
+    /// 统一地址栏导航入口：按分类结果切换目录或网页模式；命令输入交给系统外壳启动且不切换标签模式。
     /// 目录标签输入 URL 不替换标签、不改变标签序号。
     /// </summary>
     public BrowserAddressResult NavigateInput(string input, string? searchEngineUrl = null)
@@ -207,7 +207,29 @@ public sealed class LocationTabViewModel : FileTabViewModel
         BrowserAddressResult result = BrowserAddressClassifier.Classify(input, template);
         if (result.Kind == BrowserAddressKind.FilePath)
         {
-            this.SwitchToFileMode(result.Target);
+            // 相对路径按标签保留的底层目录解析，避免目录模式加载相对路径时落到进程工作目录
+            string targetPath = result.Target;
+            try
+            {
+                if (!string.IsNullOrEmpty(targetPath) && !Path.IsPathFullyQualified(targetPath)
+                    && Directory.Exists(this.BaseDirectoryPath))
+                {
+                    targetPath = Path.GetFullPath(Path.Combine(this.BaseDirectoryPath, targetPath));
+                }
+            }
+            catch (ArgumentException)
+            {
+                // 保留原始目标，由目录加载逻辑提示失败
+            }
+            this.SwitchToFileMode(targetPath);
+        }
+        else if (result.Kind == BrowserAddressKind.Command)
+        {
+            // 命令由系统外壳启动（cmd / powershell / notepad 等），保持当前标签模式与页面不变
+            if (this.TryOpenAddressInput(input, out string commandMessage) && !string.IsNullOrEmpty(commandMessage))
+            {
+                this.SummaryText = commandMessage;
+            }
         }
         else if (!string.IsNullOrEmpty(result.Target))
         {
