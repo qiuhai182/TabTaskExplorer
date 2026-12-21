@@ -5194,7 +5194,12 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
             FolderId = folder.Id,
             IsFolder = true,
         };
-        if (depth >= 4)
+        // 限制 UI 渲染深度避免 ContextMenu 渲染过深的菜单。
+        // Chromium 书签 JSON 的真实嵌套深度可达 6-7 层（如 C/C++/Qt/Qt Document），
+        // 加上 ImportParsed 根文件夹和 ParseRoot wrapper 各一层，UI 深度可达 8+。
+        // 截断点设为 12 已足够覆盖所有真实场景。
+        const int MaxUiBookmarkDepth = 12;
+        if (depth >= MaxUiBookmarkDepth)
         {
             return item;
         }
