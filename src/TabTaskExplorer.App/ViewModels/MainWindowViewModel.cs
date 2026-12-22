@@ -3176,6 +3176,123 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         this.OpenPathOnUiThread(path);
     }
 
+    /// <summary>
+    /// 在桌面端按地址栏分类结果导航（跨线程安全）：支持目录 / 网页 / 搜索 / 命令四分类，
+    /// 复用主端 LocationTabViewModel.NavigateInput 完成同标签目录↔网页切换，命令类保持当前标签。
+    /// </summary>
+    public void NavigateDesktopAddress(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return;
+        }
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            this.ExecuteNavigateAddress(input, newTab: false);
+            return;
+        }
+        string captured = input;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => this.ExecuteNavigateAddress(captured, newTab: false));
+    }
+
+    /// <summary>
+    /// 在桌面端按地址栏分类结果新建标签（跨线程安全）：目录类开文件标签，网页 / 搜索开网页标签，
+    /// 命令类保持当前标签在外部启动命令。
+    /// </summary>
+    public void NewDesktopAddressTab(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return;
+        }
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            this.ExecuteNavigateAddress(input, newTab: true);
+            return;
+        }
+        string captured = input;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => this.ExecuteNavigateAddress(captured, newTab: true));
+    }
+
+    /// <summary>
+    /// 桌面端地址栏宿主实现：包装 MainWindowViewModel 的标签创建 / LocationTab 切换逻辑，
+    /// 供 AddressDispatcher 统一分派。
+    /// </summary>
+    private sealed class DesktopAddressHost : IAddressHost
+    {
+        private readonly MainWindowViewModel owner;
+        private readonly bool newTab;
+
+        public DesktopAddressHost(MainWindowViewModel owner, bool newTab)
+        {
+            this.owner = owner;
+            this.newTab = newTab;
+        }
+
+        public string? SearchEngineUrl => this.owner.Settings.Browser.SearchEngineUrl;
+
+        public string? CurrentBasePath => this.owner.SelectedFileTab?.CurrentPath;
+
+        public void NavigateFilePath(string normalizedPath, bool _)
+        {
+            FileTabViewModel? current = this.owner.SelectedFileTab;
+            LocationTabViewModel? locationTab = current as LocationTabViewModel;
+            if (this.newTab || locationTab == null)
+            {
+                this.owner.AddTab(normalizedPath);
+            }
+            else
+            {
+                locationTab.SwitchToFileMode(normalizedPath);
+            }
+        }
+
+        public void NavigateCommand(string rawInput)
+        {
+            FileTabViewModel? current = this.owner.SelectedFileTab;
+            if (current != null && current.TryOpenAddressInput(rawInput, out string commandMessage)
+                && !string.IsNullOrEmpty(commandMessage))
+            {
+                current.SummaryText = commandMessage;
+            }
+        }
+
+        public void NavigateUrl(string url, bool _)
+        {
+            this.NavigateWeb(url);
+        }
+
+        public void NavigateSearch(string searchUrl, bool _)
+        {
+            this.NavigateWeb(searchUrl);
+        }
+
+        private void NavigateWeb(string url)
+        {
+            FileTabViewModel? current = this.owner.SelectedFileTab;
+            LocationTabViewModel? locationTab = current as LocationTabViewModel;
+            if (this.newTab || locationTab == null)
+            {
+                this.owner.AddWebTab(url);
+            }
+            else
+            {
+                locationTab.EnterWebMode(url);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 地址栏分类后的统一分派：与 MainWindow.OnAddressKeyDown 走同一套 BrowserAddressClassifier 规则，
+    /// 但把分类 / 导航 / 切换标签的流程集中在 ViewModel 层，便于网页端服务桥接。
+    /// 实际 switch 分派逻辑已收敛到 AddressDispatcher。
+    /// </summary>
+    private void ExecuteNavigateAddress(string input, bool newTab)
+    {
+        var host = new DesktopAddressHost(this, newTab);
+        AddressDispatcher.Dispatch(host, input, newTab);
+    }
+
     /// <summary>应用界面主题（跨线程安全）。</summary>
     public void ApplyTheme(string theme)
     {

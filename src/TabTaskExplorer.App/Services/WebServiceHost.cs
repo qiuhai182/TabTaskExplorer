@@ -1017,27 +1017,16 @@ public class WebServiceHost
             bool restrictedPaths = profile.AllowedPaths != null && profile.AllowedPaths.Count > 0;
             if (path == "/api/open" && request.Method == "POST")
             {
-                if (restrictedPaths)
-                {
-                    UiLogger.Log("网页端访问", "拒绝：该权限方案限定了可访问目录，跟随桌面模式不能打开新路径 端口=" + this.runtime.Port
-                        + " 来源=" + request.RemoteAddress + " 方案=" + profile.Name);
-                    this.WriteText(stream, "该权限方案限定了可访问目录，请在独立新页面中浏览", 403);
-                    return;
-                }
-                bridge.OpenDesktopPath(request.GetQuery("p"));
+                // 跟随桌面模式走分类：目录 / 网页 / 搜索 / 命令 四类统一交给 NavigateDesktopAddress，
+                // 与桌面端地址栏回车行为一致；命令类在当前标签外部启动，URL 类切同标签网页模式。
+                bridge.NavigateDesktopAddress(request.GetQuery("p"));
                 this.WriteOk(stream);
                 return;
             }
             if (path == "/api/tabs/new" && request.Method == "POST")
             {
-                if (restrictedPaths)
-                {
-                    UiLogger.Log("网页端访问", "拒绝：该权限方案限定了可访问目录，跟随桌面模式不能新建标签 端口=" + this.runtime.Port
-                        + " 来源=" + request.RemoteAddress + " 方案=" + profile.Name);
-                    this.WriteText(stream, "该权限方案限定了可访问目录，请在独立新页面中浏览", 403);
-                    return;
-                }
-                bridge.OpenDesktopPath(request.GetQuery("p"));
+                // 新建标签同样走分类：目录开文件标签，URL/搜索开网页标签，命令类不新建标签直接在当前标签外部启动。
+                bridge.NewDesktopAddressTab(request.GetQuery("p"));
                 this.WriteOk(stream);
                 return;
             }
@@ -1146,12 +1135,17 @@ public class WebServiceHost
             }
             if (path == "/api/open" && request.Method == "POST")
             {
-                string target = request.GetQuery("p");
-                if (!this.CheckPath(stream, profile, request, target))
+                string input = request.GetQuery("p");
+                // 先走分类，URL / 搜索 / 命令类不需要文件系统 CheckPath
+                BrowserAddressResult classified = BrowserAddressClassifier.Classify(input);
+                if (classified.Kind == BrowserAddressKind.FilePath)
                 {
-                    return;
+                    if (!this.CheckPath(stream, profile, request, classified.Target))
+                    {
+                        return;
+                    }
                 }
-                workspace.OpenPath(target);
+                workspace.NavigateAddress(input, newTab: false);
                 this.WriteOk(stream);
                 return;
             }
@@ -1163,7 +1157,16 @@ public class WebServiceHost
             }
             if (path == "/api/tabs/new" && request.Method == "POST")
             {
-                workspace.AddFileTab(request.GetQuery("p"));
+                string input = request.GetQuery("p");
+                BrowserAddressResult classified = BrowserAddressClassifier.Classify(input);
+                if (classified.Kind == BrowserAddressKind.FilePath)
+                {
+                    if (!this.CheckPath(stream, profile, request, classified.Target))
+                    {
+                        return;
+                    }
+                }
+                workspace.NavigateAddress(input, newTab: true);
                 this.WriteOk(stream);
                 return;
             }

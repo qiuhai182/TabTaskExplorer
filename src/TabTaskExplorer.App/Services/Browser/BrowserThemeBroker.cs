@@ -154,7 +154,7 @@ public sealed class BrowserThemeBroker
     {
         string json = config.ToJsonLiteral();
         return "window.__TTE_THEME__ = " + json + ";"
-            + "if (window.__tteTheme) { window.__tteTheme.apply(window.__TTE_THEME__);"
+            + "if (window.__tteTheme) { window.__tteTheme.apply(window.__TTE_THEME__, true);"
             + " if (window.__tteTheme.broadcast) { window.__tteTheme.broadcast(window.__TTE_THEME__); } }";
     }
 }

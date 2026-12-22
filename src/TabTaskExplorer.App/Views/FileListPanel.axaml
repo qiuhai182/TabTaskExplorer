@@ -89,10 +89,14 @@
               </ListBox.ItemContainerTheme>
               <ListBox.ItemTemplate>
                 <DataTemplate>
-                  <!-- 背景由 App.axaml 的 Border.row 系列样式提供：本地直接写 Background 会压过悬停、选中与拖放高亮样式 -->
+                  <!-- 背景由 App.axaml 的 Border.row 系列样式提供：本地直接写 Background 会压过悬停、选中与拖放高亮样式。
+                       行命中热区只占内容列总宽（ContentRowWidth）：右侧超出内容的留白归 ListAreaGrid 背景，
+                       留白处右键弹当前文件夹菜单、双击返回上一级；行内的高亮、右键、双击保持原样。 -->
                   <Border Classes="row" Classes.checked="{Binding IsSelected, Mode=TwoWay}" DoubleTapped="OnRowDoubleTapped"
                           MinHeight="{Binding DataContext.RowHeight, RelativeSource={RelativeSource AncestorType=ListBox}}"
-                          Padding="{Binding DataContext.RowPadding, RelativeSource={RelativeSource AncestorType=ListBox}}">
+                          Padding="{Binding DataContext.RowPadding, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                          Width="{Binding DataContext.ContentRowWidth, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                          HorizontalAlignment="Left">
                     <Border.ContextMenu>
                       <ContextMenu Opening="OnSystemMenuOpening">
                         <MenuItem Header="打开" Click="OnMenuOpenClick" />

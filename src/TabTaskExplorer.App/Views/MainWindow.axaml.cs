@@ -97,6 +97,9 @@ public partial class MainWindow : Window
     /// <summary>窗口拖拽经过日志的去重键（落点类型 + 目标路径 + 拒绝原因 + 效果），相同则不重复记日志。</summary>
     private string windowDropLogKey = string.Empty;
 
+    /// <summary>阅读/网页切换按钮当前挂接的浏览器会话（用于监听 IsReaderMode / ReaderAvailable 变化）。</summary>
+    private BrowserTabViewModel? readerToggleBrowser;
+
     public MainWindow()
     {
         this.InitializeComponent();
@@ -280,6 +283,7 @@ public partial class MainWindow : Window
         this.UpdateTabStripHighlights();
         this.UpdateDefaultExplorerButtons();
         this.AttachSelectedTabListener();
+        this.AttachReaderToggleListener();
         this.RefreshBreadcrumbAndStatus();
         this.UpdateNavSelection();
         viewModel.BrowserBookmarkStore.Changed -= this.OnBrowserBookmarkStoreChanged;
@@ -319,6 +323,7 @@ public partial class MainWindow : Window
             }
             this.UpdateTabStripHighlights();
             this.AttachSelectedTabListener();
+            this.AttachReaderToggleListener();
             this.RefreshBreadcrumbAndStatus();
             this.UpdateNavSelection();
             this.SyncBrowserPanels();
@@ -1388,6 +1393,8 @@ public partial class MainWindow : Window
             this.UpdateStatusCount();
             this.SyncBrowserPanels();
             this.UpdateAddressBarMode();
+            // 网页↔目录模式切换后，重新挂接浏览器会话监听并刷新切换按钮
+            this.AttachReaderToggleListener();
         }
     }
 
@@ -3140,6 +3147,8 @@ public partial class MainWindow : Window
             this.ReaderModeMenuItem.IsEnabled = web && browser!.ReaderAvailable;
             this.ReaderModeMenuItem.IsChecked = web && browser!.IsReaderMode;
         }
+        // 工具栏切换按钮与菜单共用同一份状态：菜单打开时也顺带刷新
+        this.RefreshReaderToggleButton();
         if (this.RestoreColorsMenuItem != null)
         {
             this.RestoreColorsMenuItem.IsEnabled = web;
@@ -3175,6 +3184,71 @@ public partial class MainWindow : Window
             return;
         }
         browser.SetReaderMode(!browser.IsReaderMode);
+    }
+
+    /// <summary>地址栏右侧「网页/阅读模式」切换按钮点击：与 DisplayModeButton 菜单的阅读模式入口共用状态。</summary>
+    private void OnReaderToggleClick(object? sender, RoutedEventArgs e)
+    {
+        BrowserTabViewModel? browser = this.GetCurrentBrowser();
+        if (browser == null)
+        {
+            return;
+        }
+        browser.SetReaderMode(!browser.IsReaderMode);
+    }
+
+    /// <summary>按当前浏览器会话状态刷新切换按钮的 IsEnabled 与 ToolTip。</summary>
+    private void RefreshReaderToggleButton()
+    {
+        if (this.ReaderToggleButton == null)
+        {
+            return;
+        }
+        BrowserTabViewModel? browser = this.GetCurrentBrowser();
+        if (browser == null)
+        {
+            this.ReaderToggleButton.IsEnabled = false;
+            ToolTip.SetTip(this.ReaderToggleButton, string.Empty);
+            return;
+        }
+        if (browser.IsReaderMode)
+        {
+            // 处于阅读模式：点击可切回网页，始终可用
+            this.ReaderToggleButton.IsEnabled = true;
+            ToolTip.SetTip(this.ReaderToggleButton, "切回网页模式");
+        }
+        else
+        {
+            // 处于网页模式：点击进入阅读；需页面可读才可用
+            this.ReaderToggleButton.IsEnabled = browser.ReaderAvailable;
+            ToolTip.SetTip(this.ReaderToggleButton, browser.ReaderAvailable ? "进入阅读模式" : "此页面暂不适合阅读模式");
+        }
+    }
+
+    /// <summary>挂接/解绑当前浏览器会话的属性监听，让按钮实时响应阅读状态变化。</summary>
+    private void AttachReaderToggleListener()
+    {
+        if (this.readerToggleBrowser != null)
+        {
+            this.readerToggleBrowser.PropertyChanged -= this.OnReaderToggleBrowserPropertyChanged;
+            this.readerToggleBrowser = null;
+        }
+        BrowserTabViewModel? browser = this.GetCurrentBrowser();
+        if (browser != null)
+        {
+            this.readerToggleBrowser = browser;
+            this.readerToggleBrowser.PropertyChanged += this.OnReaderToggleBrowserPropertyChanged;
+        }
+        this.RefreshReaderToggleButton();
+    }
+
+    private void OnReaderToggleBrowserPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(BrowserTabViewModel.IsReaderMode)
+            || e.PropertyName == nameof(BrowserTabViewModel.ReaderAvailable))
+        {
+            this.RefreshReaderToggleButton();
+        }
     }
 
     private void OnRestoreColorsMenuItemClick(object? sender, RoutedEventArgs e)

@@ -318,8 +318,14 @@ public partial class BrowserPanel : UserControl, IBrowserHost
             {
                 return existing;
             }
-            Task<CoreWebView2Environment> created = CoreWebView2Environment.CreateAsync(null, userDataFolder,
-                new CoreWebView2EnvironmentOptions());
+            var options = new CoreWebView2EnvironmentOptions
+            {
+                // --disable-web-security：允许 DarkReader 在嵌入式环境中 fetch 跨域 CSS（CDN 主样式表、
+                // 第三方组件皮肤等），否则 DarkReader 只能访问同源样式表，生成的动态换色覆盖不到页面核心结构，
+                // 导致"启用但实际不生效"。桌面嵌入式浏览器常见做法（VS Code/Electron 均默认开启）。
+                AdditionalBrowserArguments = "--remote-debugging-port=9222 --disable-web-security"
+            };
+            Task<CoreWebView2Environment> created = CoreWebView2Environment.CreateAsync(null, userDataFolder, options);
             EnvironmentTasks[userDataFolder] = created;
             return created;
         }
@@ -509,7 +515,8 @@ public partial class BrowserPanel : UserControl, IBrowserHost
 
     /// <summary>
     /// 页面加载完成后用 Readability 在 DOM 克隆上探测正文可提取性，
-    /// 用于进入阅读模式前更新菜单可用性；探测本身失败时保持乐观可用，点击提取仍有失败兜底。
+    /// 用于进入阅读模式前更新菜单可用性；探测脚本自身在 Readability 不可用、
+    /// 页面正文过短或解析异常时都返回 false，此处如实透传，不再乐观兜底为 true。
     /// 当偏好「默认启用阅读模式」开启且页面可读时，自动进入阅读模式（每次导航只自动尝试一次，
     /// 用户手动切回网页模式后不会被同一次加载的探测再次拉回阅读模式）。
     /// </summary>
@@ -534,7 +541,9 @@ public partial class BrowserPanel : UserControl, IBrowserHost
             {
                 return;
             }
-            bool available = true;
+            // 探测脚本在 Readability 不可用、正文过短、解析异常时均返回 false；
+            // 这里遇到空或不可解析结果也如实当作不可读，不再乐观兜底。
+            bool available = false;
             if (!string.IsNullOrWhiteSpace(result))
             {
                 try

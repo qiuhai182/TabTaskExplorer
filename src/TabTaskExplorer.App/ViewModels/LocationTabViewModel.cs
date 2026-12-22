@@ -162,7 +162,7 @@ public sealed class LocationTabViewModel : FileTabViewModel
             }
             return base.SummaryText;
         }
-        protected set
+        internal set
         {
             base.SummaryText = value;
         }
@@ -192,50 +192,72 @@ public sealed class LocationTabViewModel : FileTabViewModel
     }
 
     /// <summary>
+    /// 位置标签地址栏宿主实现：包装 LocationTabViewModel 的目录↔网页切换与命令启动逻辑，
+    /// 供 AddressDispatcher 统一分派。
+    /// </summary>
+    private sealed class LocationAddressHost : IAddressHost
+    {
+        private readonly LocationTabViewModel owner;
+        private readonly string? searchEngineOverride;
+
+        public LocationAddressHost(LocationTabViewModel owner, string? searchEngineOverride = null)
+        {
+            this.owner = owner;
+            this.searchEngineOverride = searchEngineOverride;
+        }
+
+        public string? SearchEngineUrl
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(this.searchEngineOverride))
+                {
+                    return this.searchEngineOverride;
+                }
+                if (this.owner.searchEngineProvider != null)
+                {
+                    return this.owner.searchEngineProvider();
+                }
+                return BrowserAddressClassifier.DefaultSearchEngineUrl;
+            }
+        }
+
+        public string? CurrentBasePath => this.owner.BaseDirectoryPath;
+
+        public void NavigateFilePath(string normalizedPath, bool _)
+        {
+            this.owner.SwitchToFileMode(normalizedPath);
+        }
+
+        public void NavigateCommand(string rawInput)
+        {
+            if (this.owner.TryOpenAddressInput(rawInput, out string commandMessage)
+                && !string.IsNullOrEmpty(commandMessage))
+            {
+                this.owner.SummaryText = commandMessage;
+            }
+        }
+
+        public void NavigateUrl(string url, bool _)
+        {
+            this.owner.EnterWebMode(url);
+        }
+
+        public void NavigateSearch(string searchUrl, bool _)
+        {
+            this.owner.EnterWebMode(searchUrl);
+        }
+    }
+
+    /// <summary>
     /// 统一地址栏导航入口：按分类结果切换目录或网页模式；命令输入交给系统外壳启动且不切换标签模式。
     /// 目录标签输入 URL 不替换标签、不改变标签序号。
+    /// 实际 switch 分派逻辑已收敛到 AddressDispatcher。
     /// </summary>
     public BrowserAddressResult NavigateInput(string input, string? searchEngineUrl = null)
     {
-        string template = searchEngineUrl;
-        if (string.IsNullOrWhiteSpace(template))
-        {
-            template = this.searchEngineProvider != null
-                ? this.searchEngineProvider()
-                : BrowserAddressClassifier.DefaultSearchEngineUrl;
-        }
-        BrowserAddressResult result = BrowserAddressClassifier.Classify(input, template);
-        if (result.Kind == BrowserAddressKind.FilePath)
-        {
-            // 相对路径按标签保留的底层目录解析，避免目录模式加载相对路径时落到进程工作目录
-            string targetPath = result.Target;
-            try
-            {
-                if (!string.IsNullOrEmpty(targetPath) && !Path.IsPathFullyQualified(targetPath)
-                    && Directory.Exists(this.BaseDirectoryPath))
-                {
-                    targetPath = Path.GetFullPath(Path.Combine(this.BaseDirectoryPath, targetPath));
-                }
-            }
-            catch (ArgumentException)
-            {
-                // 保留原始目标，由目录加载逻辑提示失败
-            }
-            this.SwitchToFileMode(targetPath);
-        }
-        else if (result.Kind == BrowserAddressKind.Command)
-        {
-            // 命令由系统外壳启动（cmd / powershell / notepad 等），保持当前标签模式与页面不变
-            if (this.TryOpenAddressInput(input, out string commandMessage) && !string.IsNullOrEmpty(commandMessage))
-            {
-                this.SummaryText = commandMessage;
-            }
-        }
-        else if (!string.IsNullOrEmpty(result.Target))
-        {
-            this.EnterWebMode(result.Target);
-        }
-        return result;
+        var host = new LocationAddressHost(this, searchEngineUrl);
+        return AddressDispatcher.Dispatch(host, input, newTab: false);
     }
 
     /// <summary>进入网页模式并导航到指定地址；保留底层目录状态。</summary>

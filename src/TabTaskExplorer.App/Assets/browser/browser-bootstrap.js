@@ -47,6 +47,7 @@
   }
 
   state.theme = normalizeTheme(window.__TTE_THEME__);
+  try { console.log('[TTE] bootstrap IIFE start', { hasTheme: !!window.__TTE_THEME__, readyState: document.readyState, isDark: state.theme.isDark }); } catch (e) { }
 
   function ensureStyle(id) {
     var el = document.getElementById(id);
@@ -219,26 +220,41 @@
     };
   }
 
-  function enableDarkReader(theme, mode) {
+  function enableDarkReader(theme, mode, force) {
+    try { console.log('[TTE] enableDarkReader called', { mode: mode, force: !!force, hasDarkReader: !!window.DarkReader }); } catch (e) { }
     if (!window.DarkReader) {
       state.darkReaderKey = '';
       return;
     }
     try {
+      // DarkReader 内置 fetcher 默认抛 CORS 错误（嵌入式环境没有扩展权限），
+      // 必须替换为 window.fetch 才会发出请求；但 fetch 本身仍受同源策略限制，
+      // 跨域 CSS（CDN 主样式表等）需要 WebView2 层面 --disable-web-security 才能绕过。
+      try {
+        if (typeof window.DarkReader.setFetchMethod === 'function') {
+          window.DarkReader.setFetchMethod(window.fetch.bind(window));
+        }
+      } catch (e) { }
       var options = darkReaderOptions(theme, mode);
       var key = mode + ':' + JSON.stringify(options);
-      if (state.darkReaderKey === key
-          && window.DarkReader.isEnabled
-          && window.DarkReader.isEnabled()) {
+      var isEnabled = false;
+      try { isEnabled = !!(window.DarkReader.isEnabled && window.DarkReader.isEnabled()); } catch (e) { }
+      if (!force && state.darkReaderKey === key && isEnabled) {
+        try { console.log('[TTE] enableDarkReader skipped (idempotent hit)'); } catch (e) { }
         return;
       }
-      // 配置或模式变化时先清理旧主题，再同步启用新主题，避免残留旧动态样式观察器
-      if (window.DarkReader.isEnabled && window.DarkReader.isEnabled()) {
+      if (isEnabled) {
+        try { console.log('[TTE] enableDarkReader: calling disable first'); } catch (e) { }
         window.DarkReader.disable();
       }
+      try { console.log('[TTE] enableDarkReader: calling enable with mode', mode); } catch (e) { }
       window.DarkReader.enable(options);
       state.darkReaderKey = key;
+      var nowEnabled = false;
+      try { nowEnabled = !!(window.DarkReader.isEnabled && window.DarkReader.isEnabled()); } catch (e) { }
+      try { console.log('[TTE] enableDarkReader done, isEnabled=', nowEnabled, 'has darkreader style:', !!document.getElementById('darkreader')); } catch (e) { }
     } catch (e) {
+      try { console.log('[TTE] enableDarkReader ERROR:', e); } catch (ex) { }
       state.darkReaderKey = '';
     }
   }
@@ -264,7 +280,8 @@
   }
 
   // 文档解析阶段（DOMContentLoaded 之前）：只做不透明主题铺垫与遮罩，
-  // 深色主题提前在文档创建期启用 DarkReader；浅色强制变换等 DOM 可用后在 ready 阶段一次完成。
+  // 深色主题尝试提前启用 DarkReader（因 DOM 尚未完整，fullPhase 会强制重新启用保证生效）；
+  // 浅色强制变换等 DOM 可用后在 ready 阶段一次完成。
   function applyPrePhase(theme) {
     setColorScheme(theme);
     if (!document.documentElement) { return; }
@@ -307,7 +324,10 @@
     if (theme.isDark) {
       document.documentElement.classList.remove('tte-force-light');
       removeStyle('tte-force-light-style');
-      enableDarkReader(theme, 1);
+      // DOMContentLoaded 后 DOM 完整，强制重新启用 DarkReader：
+      // prePhase 阶段 enable 时 <body> 可能尚未解析，动态样式未真正生效，
+      // 全阶段幂等检查会错误跳过，必须在 DOM 完整时重新启用
+      enableDarkReader(theme, 1, true);
     } else {
       // 先关闭深色动态样式，再按页面原色判断是否需要翻浅
       disableDarkReader();
@@ -317,17 +337,21 @@
   }
 
   function applyTheme(theme, force) {
+    try { console.log('[TTE] applyTheme called', { force: !!force, readyPhase: state.readyPhase, restoreOriginal: state.restoreOriginal }); } catch (e) { }
     if (theme) { state.theme = normalizeTheme(theme); }
     var t = state.theme;
     var key = themeSignature(t) + '|' + (state.restoreOriginal ? '1' : '0');
     if (!state.readyPhase) {
+      try { console.log('[TTE] applyTheme -> prePhase (readyPhase=false)'); } catch (e) { }
       state.appliedKey = '';
       applyPrePhase(t);
       return;
     }
     if (!force && key === state.appliedKey) {
+      try { console.log('[TTE] applyTheme -> SKIP (same key, no force)'); } catch (e) { }
       return;
     }
+    try { console.log('[TTE] applyTheme -> fullPhase'); } catch (e) { }
     applyFullPhase(t);
     state.appliedKey = key;
   }

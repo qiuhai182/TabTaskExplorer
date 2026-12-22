@@ -705,6 +705,110 @@ public class WebWorkspace
         UiLogger.Log("网页端工作区", "工作区=" + this.Id + " 打开路径：" + (string.IsNullOrEmpty(path) ? "此电脑" : path));
     }
 
+    /// <summary>
+    /// 独立工作区地址栏宿主实现：包装 WebWorkspace 的标签管理 / 外部浏览器启动逻辑，
+    /// 供 AddressDispatcher 统一分派。
+    /// </summary>
+    private sealed class WorkspaceAddressHost : IAddressHost
+    {
+        private readonly WebWorkspace owner;
+        private readonly bool newTab;
+
+        public WorkspaceAddressHost(WebWorkspace owner, bool newTab)
+        {
+            this.owner = owner;
+            this.newTab = newTab;
+        }
+
+        public string? SearchEngineUrl => this.owner.settings.Browser.SearchEngineUrl;
+
+        public string? CurrentBasePath => this.owner.CurrentFileTab()?.CurrentPath;
+
+        public void NavigateFilePath(string normalizedPath, bool _)
+        {
+            if (this.newTab)
+            {
+                this.owner.AddFileTab(normalizedPath);
+            }
+            else
+            {
+                this.owner.OpenPath(normalizedPath);
+            }
+        }
+
+        public void NavigateCommand(string rawInput)
+        {
+            FileTabViewModel? cmdTab = this.owner.CurrentFileTab();
+            if (cmdTab != null)
+            {
+                cmdTab.TryOpenAddressInput(rawInput, out string cmdMsg);
+                if (!string.IsNullOrEmpty(cmdMsg))
+                {
+                    cmdTab.SummaryText = cmdMsg;
+                }
+            }
+            else
+            {
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "cmd.exe",
+                        Arguments = "/c " + rawInput,
+                        UseShellExecute = true
+                    });
+                }
+                catch (Exception ex)
+                {
+                    UiLogger.Log("网页端工作区", "命令启动失败：" + rawInput + " 原因=" + ex.Message);
+                }
+            }
+            UiLogger.Log("网页端工作区", "工作区=" + this.owner.Id + " 命令：" + rawInput);
+        }
+
+        public void NavigateUrl(string url, bool _)
+        {
+            this.OpenExternalBrowser(url);
+        }
+
+        public void NavigateSearch(string searchUrl, bool _)
+        {
+            this.OpenExternalBrowser(searchUrl);
+        }
+
+        private void OpenExternalBrowser(string target)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = target,
+                    UseShellExecute = true
+                });
+                UiLogger.Log("网页端工作区", "工作区=" + this.owner.Id + " 外部浏览器打开：" + target);
+            }
+            catch (Exception ex)
+            {
+                UiLogger.Log("网页端工作区", "外部浏览器打开失败：" + target + " 原因=" + ex.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 独立工作区按地址栏分类分派：目录类进入文件标签，URL / 搜索类交给外部浏览器，命令类交给系统外壳启动。
+    /// 与桌面端分类规则一致，但独立工作区没有 LocationTabViewModel / WebView2，所以不做"同标签目录↔网页切换"。
+    /// 实际 switch 分派逻辑已收敛到 AddressDispatcher。
+    /// </summary>
+    public void NavigateAddress(string input, bool newTab)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return;
+        }
+        var host = new WorkspaceAddressHost(this, newTab);
+        AddressDispatcher.Dispatch(host, input, newTab);
+    }
+
     /// <summary>返回上一级：文件标签回到上级目录，磁盘视图标签回到上级扫描根（根视图保持不动）。</summary>
     public void NavigateUp()
     {
@@ -3180,6 +3284,12 @@ public interface IWebWorkspaceBridge
 
     /// <summary>在桌面的文件标签中打开路径。</summary>
     void OpenDesktopPath(string path);
+
+    /// <summary>在桌面端按地址栏分类结果导航：支持目录 / 网页 / 搜索 / 命令四分类，复用主端现成的 LocationTabViewModel.NavigateInput。</summary>
+    void NavigateDesktopAddress(string input);
+
+    /// <summary>在桌面端按地址栏分类结果新建标签：目录类开文件标签，网页 / 搜索开网页标签，命令类在当前标签启动。</summary>
+    void NewDesktopAddressTab(string input);
 
     /// <summary>在桌面上打开磁盘视图标签（已存在时直接选中）。</summary>
     void OpenDesktopDiskView();

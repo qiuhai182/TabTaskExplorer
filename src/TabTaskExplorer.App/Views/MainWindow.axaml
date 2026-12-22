@@ -3,6 +3,7 @@
         xmlns:views="using:TabTaskExplorer.App.Views"
         xmlns:vm="using:TabTaskExplorer.App.ViewModels"
         x:Class="TabTaskExplorer.App.Views.MainWindow"
+        x:Name="RootWindow"
         Title="TabTaskExplorer"
         Width="1200" Height="800"
         Background="{DynamicResource ContentBrush}"
@@ -386,7 +387,7 @@
       </StackPanel>
       <Border Grid.Column="1" x:Name="AddressBarBorder" Margin="6,0,0,0" Background="{DynamicResource ChromeBrush}" CornerRadius="3" MinHeight="30"
               BorderBrush="{DynamicResource AddressBarBorderBrush}" BorderThickness="1">
-        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
           <Panel Grid.Column="0">
             <!-- 点击路径区空白处即进入编辑，无需专门按钮 -->
             <Button x:Name="AddressEditArea" Classes="nav" Background="Transparent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
@@ -421,8 +422,20 @@
                   Click="OnPinClick" ToolTip.Tip="收藏当前文件夹 / 当前网页到书签">
             <views:VectorIcon Kind="bookmark" Width="14" Height="14" Thickness="1.6" IconBrush="{DynamicResource TextMutedBrush}" />
           </Button>
+          <!-- 阅读模式 / 网页模式 一键切换：与 DisplayModeButton 菜单共用 IsReaderMode + ReaderAvailable 状态 -->
+          <Button Grid.Column="4" x:Name="ReaderToggleButton" Classes="nav" Width="30" Margin="2,0,0,0"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Click="OnReaderToggleClick"
+                  IsVisible="{Binding DataContext.SelectedTab.IsWebMode, ElementName=RootWindow}">
+            <Panel>
+              <views:VectorIcon Kind="eye" Width="14" Height="14" Thickness="1.6" IconBrush="{DynamicResource TextMutedBrush}"
+                                IsVisible="{Binding DataContext.SelectedTab.Browser.IsWebModeDisplay, ElementName=RootWindow}" />
+              <views:VectorIcon Kind="eyeoff" Width="14" Height="14" Thickness="1.6" IconBrush="{DynamicResource AccentGlyphBrush}"
+                                IsVisible="{Binding DataContext.SelectedTab.Browser.IsReaderMode, ElementName=RootWindow}" />
+            </Panel>
+          </Button>
           <!-- 显示模式入口：网页 / 阅读 / 禁图 / 拦截广告 / 显示书签栏 / 导入书签 -->
-          <Button Grid.Column="4" x:Name="DisplayModeButton" Classes="nav" Width="30"
+          <Button Grid.Column="5" x:Name="DisplayModeButton" Classes="nav" Width="30"
                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                   ToolTip.Tip="网页显示模式与全局开关">
             <views:VectorIcon Kind="sliders" Width="14" Height="14" Thickness="1.6" IconBrush="{DynamicResource TextMutedBrush}" />

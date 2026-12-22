@@ -184,6 +184,8 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
         {
             this.columnWidths = value ?? string.Empty;
             this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColumnWidths)));
+            // 行内容总宽依赖列宽，列宽变化时同步通知行模板按新总宽收缩热区
+            this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ContentRowWidth)));
         }
     }
 
@@ -246,6 +248,40 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     public Thickness RowPadding
     {
         get { return this.appSettings.FileCompactMode ? new Thickness(2, 1) : new Thickness(2, 3); }
+    }
+
+    /// <summary>
+    /// 行内容实际需要的总宽度：把所有列宽相加得到。
+    /// 列表条目行（Border）的命中热区只占这个宽度，右侧超出部分归背景，
+    /// 这样行内的高亮、右键菜单、双击只作用于内容列覆盖到的区域；
+    /// 右侧留白处右键弹当前文件夹菜单，双击返回上一级。
+    /// </summary>
+    public double ContentRowWidth
+    {
+        get
+        {
+            double total = 0.0;
+            if (!string.IsNullOrEmpty(this.columnWidths))
+            {
+                string[] parts = this.columnWidths.Split(',');
+                for (int index = 0; index < parts.Length; index++)
+                {
+                    double parsed;
+                    if (double.TryParse(parts[index], out parsed) && parsed > 0.0)
+                    {
+                        total += parsed;
+                    }
+                }
+            }
+            if (total <= 0.0)
+            {
+                for (int index = 0; index < DefaultColumnWidths.Length; index++)
+                {
+                    total += DefaultColumnWidths[index];
+                }
+            }
+            return total;
+        }
     }
 
     /// <summary>切换指定列的显示状态；隐藏列宽置 0，显示时恢复默认列宽。</summary>
@@ -554,7 +590,7 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     public virtual string SummaryText
     {
         get { return this.summaryText; }
-        protected set
+        internal set
         {
             this.summaryText = value;
             this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SummaryText)));
