@@ -249,7 +249,7 @@ if (path == "/api/settings" && (request.Method == "GET" || request.Method == "PO
 ### 6.1 构建
 
 ```
-dotnet publish src\TabTaskExplorer.App\TabTaskExplorer.App.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:DebugType=none -o output
+dotnet publish src\TabTaskExplorer.App\TabTaskExplorer.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:DebugType=none -o output
 ```
 
 要求：退出码 0，无新增编译错误；只允许既有警告。

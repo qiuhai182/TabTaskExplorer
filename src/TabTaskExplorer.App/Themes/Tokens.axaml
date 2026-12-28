@@ -27,15 +27,15 @@
   <sys:Double x:Key="TokenIconSizeLarge">18</sys:Double>
   <sys:Double x:Key="TokenIconSizeTab">14</sys:Double>
   <sys:Double x:Key="TokenThumbnailSizeList">20</sys:Double>
-  <sys:Double x:Key="TokenTileIconSizeExtraLarge">64</sys:Double>
-  <sys:Double x:Key="TokenTileIconSizeLarge">48</sys:Double>
-  <sys:Double x:Key="TokenTileIconSizeMedium">36</sys:Double>
-  <sys:Double x:Key="TokenTileIconSizeSmall">24</sys:Double>
-  <sys:Double x:Key="TokenTileIconSizeTile">40</sys:Double>
-  <sys:Double x:Key="TokenTileWidthExtraLarge">210</sys:Double>
-  <sys:Double x:Key="TokenTileWidthLarge">130</sys:Double>
-  <sys:Double x:Key="TokenTileWidthMedium">96</sys:Double>
-  <sys:Double x:Key="TokenTileWidthSmall">64</sys:Double>
+  <sys:Double x:Key="TokenTileIconSizeExtraLarge">160</sys:Double>
+  <sys:Double x:Key="TokenTileIconSizeLarge">112</sys:Double>
+  <sys:Double x:Key="TokenTileIconSizeMedium">72</sys:Double>
+  <sys:Double x:Key="TokenTileIconSizeSmall">36</sys:Double>
+  <sys:Double x:Key="TokenTileIconSizeTile">72</sys:Double>
+  <sys:Double x:Key="TokenTileWidthExtraLarge">220</sys:Double>
+  <sys:Double x:Key="TokenTileWidthLarge">160</sys:Double>
+  <sys:Double x:Key="TokenTileWidthMedium">112</sys:Double>
+  <sys:Double x:Key="TokenTileWidthSmall">72</sys:Double>
   <CornerRadius x:Key="TokenRadiusSmall">3</CornerRadius>
   <CornerRadius x:Key="TokenRadiusMedium">4</CornerRadius>
   <CornerRadius x:Key="TokenRadiusLarge">6</CornerRadius>
@@ -87,6 +87,8 @@
       <SolidColorBrush x:Key="AddressBarBorderBrush" Color="#525252"/>
       <SolidColorBrush x:Key="InputSurfaceBrush" Color="#202020"/>
       <SolidColorBrush x:Key="ToolbarTextBrush" Color="#FFFFFF"/>
+      <!-- 工具栏禁用态文字：保持可读对比度，同时与可用态的纯白明显区分 -->
+      <SolidColorBrush x:Key="ToolbarDisabledTextBrush" Color="#B0B0B0"/>
       <SolidColorBrush x:Key="StatusBarBrush" Color="#212121"/>
       <SolidColorBrush x:Key="MenuSurfaceBrush" Color="#212121"/>
       <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#242424"/>
@@ -115,7 +117,8 @@
       <SolidColorBrush x:Key="BookmarkBarBrush" Color="#FFFFFF"/>
       <SolidColorBrush x:Key="AddressBarBorderBrush" Color="#DCDDDE"/>
       <SolidColorBrush x:Key="InputSurfaceBrush" Color="#FFFFFF"/>
-      <SolidColorBrush x:Key="ToolbarTextBrush" Color="#808080"/>
+      <SolidColorBrush x:Key="ToolbarTextBrush" Color="#242424"/>
+      <SolidColorBrush x:Key="ToolbarDisabledTextBrush" Color="#595959"/>
       <SolidColorBrush x:Key="StatusBarBrush" Color="#F1F1F1"/>
       <SolidColorBrush x:Key="MenuSurfaceBrush" Color="#F1F1F1"/>
       <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FFFFFF"/>

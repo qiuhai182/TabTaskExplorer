@@ -52,6 +52,9 @@ public class CaptureTabViewModel : INotifyPropertyChanged, ITabView
     private string environmentText = string.Empty;
     private bool isRecording;
     private bool isAttached = true;
+    private FileViewMode historyViewMode = FileViewMode.Details;
+    private bool showInfoPane;
+    private CaptureHistoryItem? selectedHistoryItem;
 
     /// <inheritdoc />
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -129,6 +132,75 @@ public class CaptureTabViewModel : INotifyPropertyChanged, ITabView
 
     /// <summary>产物历史列表。</summary>
     public ObservableCollection<CaptureHistoryItem> HistoryItems { get; } = new ObservableCollection<CaptureHistoryItem>();
+
+    /// <summary>产物历史当前选中的路径（供顶部菜单栏 复制 / 剪切等文件命令使用）。</summary>
+    public List<string> SelectedHistoryPaths { get; } = new List<string>();
+
+    /// <summary>产物历史当前单条选中项（供详细信息窗格展示）。</summary>
+    public CaptureHistoryItem? SelectedHistoryItem
+    {
+        get { return this.selectedHistoryItem; }
+        set
+        {
+            if (this.selectedHistoryItem == value)
+            {
+                return;
+            }
+            this.selectedHistoryItem = value;
+            this.RaisePropertyChanged(nameof(this.SelectedHistoryItem));
+        }
+    }
+
+    /// <summary>产物历史是否显示详细信息窗格（由顶部「显示详细信息窗格」按钮控制）。</summary>
+    public bool ShowInfoPane
+    {
+        get { return this.showInfoPane; }
+        set
+        {
+            if (this.showInfoPane == value)
+            {
+                return;
+            }
+            this.showInfoPane = value;
+            this.RaisePropertyChanged(nameof(this.ShowInfoPane));
+            UiLogger.Log("截图录屏", "产物历史详细信息窗格切换：显示=" + (value ? "开启" : "关闭"));
+        }
+    }
+
+    /// <summary>产物历史视图模式（由顶部「查看」菜单控制）。</summary>
+    public FileViewMode HistoryViewMode
+    {
+        get { return this.historyViewMode; }
+        private set
+        {
+            if (this.historyViewMode == value)
+            {
+                return;
+            }
+            this.historyViewMode = value;
+            this.RaisePropertyChanged(nameof(this.HistoryViewMode));
+        }
+    }
+
+    /// <summary>同步当前选中的产物路径（由产物历史列表选择变化触发）。</summary>
+    public void SetSelectedHistoryPaths(IEnumerable<string> paths)
+    {
+        this.SelectedHistoryPaths.Clear();
+        this.SelectedHistoryPaths.AddRange(paths);
+    }
+
+    /// <summary>按「查看」菜单切换产物历史显示样式。</summary>
+    public void SetViewMode(FileViewMode mode)
+    {
+        this.HistoryViewMode = mode;
+        UiLogger.Log("程序行为", "点击查看菜单视图模式：目标=截图录屏产物历史 视图模式=" + mode + " 结果=已切换");
+    }
+
+    /// <summary>更新截图录屏状态栏文字（供菜单栏文件命令反馈结果）。</summary>
+    public void ShowStatus(string message)
+    {
+        this.StatusText = message;
+    }
 
     /// <summary>截图延迟选择索引：0 立即、1 三秒、2 五秒、3 十秒。</summary>
     public int DelayIndex

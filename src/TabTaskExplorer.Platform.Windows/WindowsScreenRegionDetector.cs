@@ -23,6 +23,9 @@ public class WindowsScreenRegionDetector : IScreenRegionDetector
     private const int WindowExtendedStyleIndex = -20;
     private const int WindowExtendedStyleTransparent = 0x00000020;
 
+    /// <summary>本程序主窗口句柄：允许在框选时预选本程序自己的界面，同时仍排除框选遮罩、标注编辑器与贴图窗口。</summary>
+    private static volatile IntPtr ownMainWindowHandle = IntPtr.Zero;
+
     // 桌面、任务栏等外壳窗口不作为可截取窗口，鼠标位于这些区域时统一回落为全屏
     private static readonly string[] ShellWindowClasses =
     {
@@ -243,7 +246,8 @@ public class WindowsScreenRegionDetector : IScreenRegionDetector
         Dictionary<IntPtr, CaptureArea> hits = new Dictionary<IntPtr, CaptureArea>();
         EnumChildWindows(rootHandle, delegate(IntPtr childHandle, IntPtr parameter)
         {
-            if (!IsWindowVisible(childHandle) || IsOwnProcessWindow(childHandle))
+            if (!IsWindowVisible(childHandle)
+                || (IsOwnProcessWindow(childHandle) && rootHandle != ownMainWindowHandle))
             {
                 return true;
             }
@@ -344,9 +348,25 @@ public class WindowsScreenRegionDetector : IScreenRegionDetector
         return true;
     }
 
-    /// <summary>判断窗口是否属于本进程，用于排除主窗口、标注编辑器、贴图窗口与框选遮罩自身。</summary>
+    /// <summary>登记本程序主窗口句柄，使框选预选支持截取自己的界面。</summary>
+    public static void RegisterOwnMainWindow(IntPtr windowHandle)
+    {
+        if (windowHandle != IntPtr.Zero)
+        {
+            ownMainWindowHandle = windowHandle;
+        }
+    }
+
+    /// <summary>
+    /// 判断窗口是否属于本进程且不是已登记的主窗口：
+    /// 标注编辑器、贴图窗口与框选遮罩仍被排除，主窗口本身允许作为可截取候选。
+    /// </summary>
     private static bool IsOwnProcessWindow(IntPtr windowHandle)
     {
+        if (ownMainWindowHandle != IntPtr.Zero && windowHandle == ownMainWindowHandle)
+        {
+            return false;
+        }
         int processId = 0;
         GetWindowThreadProcessId(windowHandle, out processId);
         return processId == Environment.ProcessId;

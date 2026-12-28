@@ -39,7 +39,8 @@ public static class WebPageHtml
     --tte-bookmark-bar: #FFFFFF;
     --tte-input-border: #DCDDDE;
     --tte-input-surface: #FFFFFF;
-    --tte-toolbar-text: #808080;
+    --tte-toolbar-text: #242424;
+    --tte-toolbar-disabled-text: #595959;
     --tte-status-bar: #F1F1F1;
     --tte-menu-surface: #F1F1F1;
     --tte-surface-raised: #FFFFFF;
@@ -69,6 +70,7 @@ public static class WebPageHtml
     --tte-input-border: #525252;
     --tte-input-surface: #202020;
     --tte-toolbar-text: #FFFFFF;
+    --tte-toolbar-disabled-text: #B0B0B0;
     --tte-status-bar: #212121;
     --tte-menu-surface: #212121;
     --tte-surface-raised: #242424;

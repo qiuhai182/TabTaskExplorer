@@ -22,6 +22,9 @@ public enum BrowserScriptMessageType
 
     /// <summary>页面脚本就绪。</summary>
     Ready = 5,
+
+    /// <summary>点击网页链接，请求在新标签页打开。</summary>
+    OpenLink = 6,
 }
 
 /// <summary>解析后的网页消息。</summary>
@@ -30,6 +33,8 @@ public sealed class BrowserScriptMessage
     public BrowserScriptMessageType Type { get; init; }
 
     public bool Active { get; init; }
+
+    public bool Background { get; init; }
 
     public string Reason { get; init; } = string.Empty;
 
@@ -106,6 +111,14 @@ public static class BrowserScriptBridge
                     return true;
                 case "ready":
                     message = new BrowserScriptMessage { Type = BrowserScriptMessageType.Ready };
+                    return true;
+                case "openLink":
+                    message = new BrowserScriptMessage
+                    {
+                        Type = BrowserScriptMessageType.OpenLink,
+                        Url = ReadString(payload, "url"),
+                        Background = ReadBool(payload, "background"),
+                    };
                     return true;
                 default:
                     return false;

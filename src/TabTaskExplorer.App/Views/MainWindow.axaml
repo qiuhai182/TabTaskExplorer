@@ -153,7 +153,7 @@
         <Button Grid.Column="9" Classes="nav caption" Width="40" Height="36" Padding="0"
                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                 Click="OnSettingsClick" ToolTip.Tip="设置">
-          <views:VectorIcon Kind="sliders" Width="16" Height="16" Thickness="1.6"
+          <views:VectorIcon Kind="gear" Width="16" Height="16" Thickness="1.6"
                             IconBrush="{DynamicResource TextMutedBrush}" />
         </Button>
 
@@ -228,17 +228,25 @@
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <Button Classes="nav" Margin="0,0,2,0" Click="OnWebBookmarkItemClick">
-                <StackPanel Orientation="Horizontal" Spacing="5">
-                  <views:FileTypeIcon Width="14" Height="14" Category="folder"
-                                      IsVisible="{Binding IsFolder}" VerticalAlignment="Center" />
-                  <views:VectorIcon Kind="globe" Width="13" Height="13" Thickness="1.5"
-                                    IsVisible="{Binding !IsFolder}"
-                                    IconBrush="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
-                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontSize="12"
-                             Foreground="{DynamicResource TextPrimaryBrush}" MaxWidth="160" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-              </Button>
+              <Panel Margin="0,0,2,0">
+                <Button Classes="nav" Click="OnWebBookmarkItemClick">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <views:FileTypeIcon Width="14" Height="14" Category="folder"
+                                        IsVisible="{Binding IsFolder}" VerticalAlignment="Center" />
+                    <views:VectorIcon Kind="globe" Width="13" Height="13" Thickness="1.5"
+                                      IsVisible="{Binding !IsFolder}"
+                                      IconBrush="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontSize="12"
+                               Foreground="{DynamicResource TextPrimaryBrush}" MaxWidth="160" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Button>
+                <Button Classes="nav" Width="16" Height="16" Padding="0"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        HorizontalAlignment="Right" VerticalAlignment="Top" ToolTip.Tip="移除书签" Click="OnWebBookmarkUnpinClick">
+                  <views:VectorIcon Kind="close" Width="9" Height="9" Thickness="1.4"
+                                    IconBrush="{DynamicResource TextMutedBrush}" />
+                </Button>
+              </Panel>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
@@ -276,21 +284,15 @@
           </MenuFlyout>
         </Button.Flyout>
       </Button>
-      <Button Classes="nav tool" ToolTip.Tip="复制（含路径与名称变体）">
+      <!-- 复制按钮：单击即执行默认「复制文件」，同时单击与鼠标悬停都会展开路径 / 名称等复制变体二级菜单 -->
+      <Button x:Name="CopyToolButton" Classes="nav tool" Click="OnToolbarCopyClick"
+              PointerEntered="OnCopyToolButtonPointerEntered"
+              ToolTip.Tip="复制勾选条目；单击或悬停展开复制变体菜单（路径 / 完整路径 / 名称）">
         <StackPanel Orientation="Horizontal" Spacing="5">
           <views:VectorIcon Kind="copy" Width="14" Height="14" Thickness="1.6"
                             IconBrush="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
           <TextBlock Text="复制" VerticalAlignment="Center" Foreground="{DynamicResource ToolbarTextBrush}" />
         </StackPanel>
-        <Button.Flyout>
-          <MenuFlyout Placement="BottomEdgeAlignedLeft">
-            <MenuItem Header="复制" Tag="files" Click="OnCopyVariantClick" />
-            <MenuItem Header="复制文件所在路径" Tag="dir" Click="OnCopyVariantClick" />
-            <MenuItem Header="复制文件完整路径" Tag="full" Click="OnCopyVariantClick" />
-            <MenuItem Header="复制文件名称" Tag="name" Click="OnCopyVariantClick" />
-            <MenuItem Header="复制文件名称（带扩展名）" Tag="nameext" Click="OnCopyVariantClick" />
-          </MenuFlyout>
-        </Button.Flyout>
       </Button>
       <Button Classes="nav tool" Click="OnToolbarCutClick" ToolTip.Tip="剪切勾选项">
         <StackPanel Orientation="Horizontal" Spacing="5">
@@ -301,10 +303,15 @@
       </Button>
       <Button Classes="nav tool" Click="OnToolbarPasteClick" ToolTip.Tip="粘贴到当前目录（剪贴板无文件时不可用）"
               IsEnabled="{Binding CanPasteFromClipboard}">
+        <Button.Styles>
+          <Style Selector=":disabled views|VectorIcon">
+            <Setter Property="Opacity" Value="0.45" />
+          </Style>
+        </Button.Styles>
         <StackPanel Orientation="Horizontal" Spacing="5">
           <views:VectorIcon Kind="paste" Width="14" Height="14" Thickness="1.6"
                             IconBrush="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-          <TextBlock Text="粘贴" VerticalAlignment="Center" Foreground="{DynamicResource ToolbarTextBrush}" />
+          <TextBlock Text="粘贴" VerticalAlignment="Center" />
         </StackPanel>
       </Button>
       <Button Classes="nav tool" Click="OnToolbarNewFolderClick" ToolTip.Tip="新建文件夹">
@@ -585,7 +592,7 @@
             <!-- 服务管理 -->
             <Button Classes="nav" HorizontalAlignment="Stretch" Click="OnServicesClick">
               <StackPanel Orientation="Horizontal" Spacing="7">
-                <views:VectorIcon Kind="sliders" Width="15" Height="15" Thickness="1.6"
+                <views:VectorIcon Kind="gear" Width="15" Height="15" Thickness="1.6"
                                   IconBrush="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
                 <TextBlock Text="服务管理" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" />
               </StackPanel>
@@ -621,7 +628,7 @@
             <!-- 右键管理（系统右键菜单项启停，与设置窗口「右键菜单」分页共用同一管理界面） -->
             <Button Classes="nav" HorizontalAlignment="Stretch" Click="OnRightMenuManagerClick">
               <StackPanel Orientation="Horizontal" Spacing="7">
-                <views:VectorIcon Kind="sliders" Width="15" Height="15" Thickness="1.6"
+                <views:VectorIcon Kind="gear" Width="15" Height="15" Thickness="1.6"
                                   IconBrush="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
                 <TextBlock Text="右键管理" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" />
               </StackPanel>

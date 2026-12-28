@@ -441,13 +441,15 @@ public partial class BrowserPanel : UserControl, IBrowserHost
 
     private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
+        // 与主流浏览器一致：新窗口请求改为新标签打开，不再替换当前网页会话。
+        // 普通链接点击已由启动脚本捕获并按左键/中键区分前后台；此处兜底 window.open、
+        // target="_blank" 动态创建等未经过脚本的弹窗请求。
         e.Handled = true;
         if (this.webView == null || !IsAllowedNavigation(e.Uri))
         {
             return;
         }
-        // 新窗口请求统一在当前网页会话中导航
-        this.webView.Navigate(e.Uri);
+        this.viewModel?.RequestOpenWebTab(e.Uri, !e.IsUserInitiated);
     }
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -488,6 +490,12 @@ public partial class BrowserPanel : UserControl, IBrowserHost
                 if (IsAllowedNavigation(message.Url))
                 {
                     _ = this.ExitReaderAndNavigateAsync(message.Url);
+                }
+                break;
+            case BrowserScriptMessageType.OpenLink:
+                if (IsAllowedNavigation(message.Url))
+                {
+                    this.viewModel?.RequestOpenWebTab(message.Url, message.Background);
                 }
                 break;
         }
@@ -731,6 +739,7 @@ public partial class BrowserPanel : UserControl, IBrowserHost
 
     public void ApplyPreferences(BrowserPreferences preferences)
     {
+        bool previousReaderDefault = this.currentPreferences.ReaderModeByDefault;
         this.currentPreferences = preferences.Clone();
         this.ReloadRules();
         this.ApplyAdblockAndImagesToCurrentDocument();
@@ -738,6 +747,20 @@ public partial class BrowserPanel : UserControl, IBrowserHost
         {
             string scaleScript = BrowserAssetLoader.BuildReaderFontScaleScript(this.currentPreferences.ReaderFontScale);
             _ = this.ExecuteScriptAsync(scaleScript);
+            // 设置里保存默认显示模式后，立即对当前已打开的网页生效
+            if (previousReaderDefault != this.currentPreferences.ReaderModeByDefault)
+            {
+                if (this.currentPreferences.ReaderModeByDefault)
+                {
+                    this.autoReaderAttemptedGeneration = -1;
+                    _ = this.ProbeReaderAvailabilityAsync();
+                }
+                else if (this.viewModel != null && this.viewModel.IsReaderMode)
+                {
+                    this.ExitReader();
+                    this.viewModel.ReportReaderState(false);
+                }
+            }
         }
     }
 

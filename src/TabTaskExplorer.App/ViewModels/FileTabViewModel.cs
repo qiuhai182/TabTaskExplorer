@@ -670,46 +670,50 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
         {
             if (this.viewMode == FileViewMode.ExtraLargeIcons)
             {
-                return 210;
+                return 220;
             }
             if (this.viewMode == FileViewMode.LargeIcons)
             {
-                return 130;
+                return 160;
             }
             if (this.viewMode == FileViewMode.SmallIcons)
             {
-                return 64;
+                return 72;
             }
-            return 96;
+            if (this.viewMode == FileViewMode.Tile)
+            {
+                return 120;
+            }
+            return 112;
         }
     }
 
-    /// <summary>图标模式下文件图标的显示边长：随视图模式放大或缩小。</summary>
+    /// <summary>图标模式下缩略图显示边长：按视图模式放大，让图片缩略图尽量填满格子并保持宽高比。</summary>
     public double TileIconSize
     {
         get
         {
             if (this.viewMode == FileViewMode.ExtraLargeIcons)
             {
-                return 64;
+                return 160;
             }
             if (this.viewMode == FileViewMode.LargeIcons)
             {
-                return 48;
+                return 112;
             }
             if (this.viewMode == FileViewMode.MediumIcons)
             {
-                return 36;
+                return 72;
             }
             if (this.viewMode == FileViewMode.SmallIcons)
             {
-                return 24;
+                return 36;
             }
             if (this.viewMode == FileViewMode.Tile)
             {
-                return 40;
+                return 72;
             }
-            return 32;
+            return 48;
         }
     }
 

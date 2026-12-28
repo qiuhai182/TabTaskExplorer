@@ -82,6 +82,19 @@ public sealed class BrowserTabViewModel : INotifyPropertyChanged
         this.themeBroker.Changed += this.OnThemeChanged;
     }
 
+    /// <summary>网页链接或新窗口请求需要另开标签时触发（参数：URL、是否后台打开）。</summary>
+    public event Action<string, bool>? OpenWebTabRequested;
+
+    /// <summary>请求主窗口在新标签打开网页链接；background 为 true 时保持当前标签不动。</summary>
+    public void RequestOpenWebTab(string url, bool background)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+        this.OpenWebTabRequested?.Invoke(url, background);
+    }
+
     /// <summary>当前会话是否已挂接原生宿主。</summary>
     public bool IsHostAttached
     {

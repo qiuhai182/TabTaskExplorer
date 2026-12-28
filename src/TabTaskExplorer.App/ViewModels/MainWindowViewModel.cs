@@ -608,13 +608,22 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
     {
         LocationTabViewModel tab = new LocationTabViewModel(provider, this.Settings, path, scanService, archiveService,
             this.settingsStore,
-            locationTab => new BrowserTabViewModel(this.browserPreferencesService, this.browserThemeBroker, this.browserPlatformService),
+            locationTab => this.CreateBrowserTabViewModel(),
             () => this.Settings.Browser.SearchEngineUrl);
         tab.PathChanged += this.OnTabPathChanged;
         tab.ArchiveOpenRequested += this.OnArchiveOpenRequested;
         tab.MediaOpenRequested += this.OnMediaOpenRequested;
         tab.RetryTaskRequested = (workspaceId, taskId) => this.RetryFileTask(workspaceId, taskId);
         return tab;
+    }
+
+    /// <summary>创建网页会话并订阅新标签打开请求（网页链接点击、新窗口请求共用）。</summary>
+    private BrowserTabViewModel CreateBrowserTabViewModel()
+    {
+        BrowserTabViewModel browser = new BrowserTabViewModel(
+            this.browserPreferencesService, this.browserThemeBroker, this.browserPlatformService);
+        browser.OpenWebTabRequested += (url, background) => this.AddWebTab(url, background);
+        return browser;
     }
 
     /// <summary>按给定提供者创建文件标签并加入标签条。</summary>
@@ -630,7 +639,9 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
     }
 
     /// <summary>新建网页标签：创建一个空位置标签并进入网页模式；url 为空时显示空白起始页。</summary>
-    public void AddWebTab(string? url = null)
+    /// <param name="url">初始地址；为空时显示空白起始页。</param>
+    /// <param name="background">为 true 时只加入标签条、不切换当前标签（中键后台打开）。</param>
+    public void AddWebTab(string? url = null, bool background = false)
     {
         IFileSystemProvider provider = this.services.GetRequiredService<IFileSystemProvider>();
         DiskScanService? scanService = this.services.GetService<DiskScanService>();
@@ -645,9 +656,12 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
             tab.EnterWebTab();
         }
         this.Tabs.Add(tab);
-        this.SelectedTab = tab;
+        if (!background)
+        {
+            this.SelectedTab = tab;
+        }
         UiLogger.Log("程序行为", "新建网页标签：地址=" + (string.IsNullOrWhiteSpace(url) ? "空白起始页" : url)
-            + " 标签总数=" + this.Tabs.Count);
+            + " 后台=" + (background ? "是" : "否") + " 标签总数=" + this.Tabs.Count);
     }
 
     /// <summary>最近访问的路径（供地址栏"最近"下拉列表展示）。</summary>
@@ -5362,6 +5376,27 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         BrowserBookmark? added = this.browserBookmarkStore.AddBookmark(title, url);
         UiLogger.Log("书签", "新增网页收藏：地址=" + url + " 结果=" + (added != null ? "已收藏" : "地址无效未收藏"));
         return added != null;
+    }
+
+    /// <summary>从顶部书签栏移除网页书签或导入文件夹，并持久化到书签库。</summary>
+    public void RemoveWebBookmarkItem(BrowserBookmarkItemViewModel item)
+    {
+        if (item == null)
+        {
+            return;
+        }
+        if (item.IsFolder)
+        {
+            if (!string.IsNullOrEmpty(item.FolderId) && this.browserBookmarkStore.RemoveFolder(item.FolderId))
+            {
+                UiLogger.Log("书签", "移除导入书签文件夹：名称=" + item.Name + " 标识=" + item.FolderId);
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(item.Url) && this.browserBookmarkStore.RemoveBookmarkByUrl(item.Url))
+        {
+            UiLogger.Log("书签", "移除网页书签：名称=" + item.Name + " 地址=" + item.Url);
+        }
+        this.RefreshBrowserBookmarks();
     }
 
     /// <summary>设置全局禁图偏好并持久化。</summary>

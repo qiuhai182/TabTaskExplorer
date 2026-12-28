@@ -259,8 +259,11 @@ public class AppSettings
         }
     }
 
-    /// <summary>截图与录屏是否包含鼠标指针。</summary>
-    public bool CaptureIncludeCursor { get; set; } = true;
+    /// <summary>截图与录屏是否包含鼠标指针（默认不包含，可在设置中开启）。</summary>
+    public bool CaptureIncludeCursor { get; set; } = false;
+
+    /// <summary>是否已完成「截图默认不包含鼠标指针」的一次性迁移；之后用户手动开启不再被覆盖。</summary>
+    public bool CaptureCursorDefaultMigrated { get; set; } = false;
 
     /// <summary>截图前的延迟秒数：0 表示立即截图。</summary>
     public int CaptureDelaySeconds { get; set; } = 0;
@@ -415,6 +418,7 @@ public class AppSettingsStore
                     EnsureWebSettings(settings);
                     EnsureCustomStartupItems(settings);
                     EnsureCaptureClipboardDefault(settings);
+                    EnsureCaptureCursorDefault(settings);
                     EnsureBrowserSettings(settings);
                     return settings;
                 }
@@ -427,6 +431,7 @@ public class AppSettingsStore
         AppSettings fallback = new AppSettings();
         EnsureShortcuts(fallback);
         EnsureCaptureClipboardDefault(fallback);
+        EnsureCaptureCursorDefault(fallback);
         EnsureBrowserSettings(fallback);
         return fallback;
     }
@@ -503,6 +508,23 @@ public class AppSettingsStore
         settings.CaptureClipboardAutoCopyRestored = true;
         UiLogger.Log("配置迁移", "恢复普通截图默认自动复制：迁移前=" + (previousValue ? "开启" : "关闭")
             + " 迁移后=开启 说明=仅影响普通截图主流程，不改变贴图截图与滚动长截图 结果=已迁移");
+    }
+
+    /// <summary>
+    /// 一次性把旧版本的「默认包含鼠标指针」迁移为「默认不包含」；
+    /// 只在迁移标记缺失时执行，之后用户在设置里手动开启会一直保留。
+    /// </summary>
+    private static void EnsureCaptureCursorDefault(AppSettings settings)
+    {
+        if (settings.CaptureCursorDefaultMigrated)
+        {
+            return;
+        }
+        bool previousValue = settings.CaptureIncludeCursor;
+        settings.CaptureIncludeCursor = false;
+        settings.CaptureCursorDefaultMigrated = true;
+        UiLogger.Log("配置迁移", "截图默认不包含鼠标指针：迁移前=" + (previousValue ? "开启" : "关闭")
+            + " 迁移后=关闭 说明=可在设置页或截图与录屏页随时重新开启 结果=已迁移");
     }
 
     /// <summary>保存设置；写入失败时静默跳过，不影响主流程。桌面与网页端可能并发保存，用锁与临时文件替换避免半截 JSON。</summary>

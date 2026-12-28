@@ -123,6 +123,9 @@ public class WindowsGlobalHotkeyService : IGlobalHotkeyService, IDisposable
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandleW(string? moduleName);
 
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int virtualKey);
+
     private readonly List<Registration> registrations = new List<Registration>();
     private readonly object registrationLock = new object();
     private readonly Dictionary<int, Registration> suppressedKeys = new Dictionary<int, Registration>();
@@ -136,12 +139,7 @@ public class WindowsGlobalHotkeyService : IGlobalHotkeyService, IDisposable
     private volatile bool running;
     private volatile bool disposed;
     private volatile bool disabled;
-    private bool ctrlDown;
-    private bool altDown;
-    private bool shiftDown;
-    private bool winDown;
     private bool winUsedInCombination;
-
     private bool altUsedInCombination;
 
     public WindowsGlobalHotkeyService()
@@ -213,6 +211,17 @@ public class WindowsGlobalHotkeyService : IGlobalHotkeyService, IDisposable
         {
             this.registrations.Clear();
         }
+        // 重新注册前必须清空按键与抑制状态，避免上次残留的按键记录影响新的匹配
+        this.ResetInputState();
+    }
+
+    /// <summary>清空按键去重、抑制与组合键标记，防止上游钩子吞掉抬起事件后出现卡键。</summary>
+    private void ResetInputState()
+    {
+        this.pressedKeys.Clear();
+        this.suppressedKeys.Clear();
+        this.winUsedInCombination = false;
+        this.altUsedInCombination = false;
     }
 
     /// <summary>
@@ -251,14 +260,7 @@ public class WindowsGlobalHotkeyService : IGlobalHotkeyService, IDisposable
             this.hookHandle = IntPtr.Zero;
         }
         this.hookThreadIdentifier = 0;
-        this.pressedKeys.Clear();
-        this.suppressedKeys.Clear();
-        this.ctrlDown = false;
-        this.altDown = false;
-        this.shiftDown = false;
-        this.winDown = false;
-        this.winUsedInCombination = false;
-        this.altUsedInCombination = false;
+        this.ResetInputState();
     }
 
     /// <summary>重新启用全局快捷键：清理停用标记，下次注册或查询能力时重新安装键盘钩子。</summary>
@@ -339,7 +341,6 @@ public class WindowsGlobalHotkeyService : IGlobalHotkeyService, IDisposable
             return CallNextHookEx(this.hookHandle, code, parameterW, parameterL);
         }
         int virtualKey = (int)data.VirtualKeyCode;
-        this.UpdateModifierState(virtualKey, isDown);
         if (IsModifierKey(virtualKey))
         {
             if (isUp && IsWinKey(virtualKey) && this.winUsedInCombination)
@@ -361,11 +362,20 @@ public class WindowsGlobalHotkeyService : IGlobalHotkeyService, IDisposable
         {
             if (this.pressedKeys.Contains(virtualKey))
             {
-                if (this.suppressedKeys.ContainsKey(virtualKey))
+                // 上游键盘钩子可能吞掉抬起事件：以系统当前按键状态为准自动清理卡住的按键记录
+                if (!IsKeyPhysicallyDown(virtualKey))
                 {
-                    return (IntPtr)1;
+                    this.pressedKeys.Remove(virtualKey);
+                    this.suppressedKeys.Remove(virtualKey);
                 }
-                return CallNextHookEx(this.hookHandle, code, parameterW, parameterL);
+                else
+                {
+                    if (this.suppressedKeys.ContainsKey(virtualKey))
+                    {
+                        return (IntPtr)1;
+                    }
+                    return CallNextHookEx(this.hookHandle, code, parameterW, parameterL);
+                }
             }
             this.pressedKeys.Add(virtualKey);
             Registration? matched = this.FindMatch(virtualKey);
@@ -408,9 +418,18 @@ public class WindowsGlobalHotkeyService : IGlobalHotkeyService, IDisposable
         return CallNextHookEx(this.hookHandle, code, parameterW, parameterL);
     }
 
-    /// <summary>按当前修饰键状态在已注册组合中查找匹配项。</summary>
+    /// <summary>
+    /// 按系统实时修饰键状态在已注册组合中精确匹配。
+    /// 不使用钩子内部缓存的修饰键布尔值：上游低级钩子或注入事件可能吞掉 Ctrl/Alt/Shift 的抬起消息，
+    /// 使缓存的 ctrlDown 卡在 true，导致无修饰键的 PrtSc 误命中 Ctrl+PrtSc（全屏截图）。
+    /// GetAsyncKeyState 直接读取内核键盘状态，不受其他钩子吞消息影响。
+    /// </summary>
     private Registration? FindMatch(int virtualKey)
     {
+        bool ctrl = IsModifierHeld(VirtualKeyControl, VirtualKeyLeftControl, VirtualKeyRightControl);
+        bool alt = IsModifierHeld(VirtualKeyAlt, VirtualKeyLeftAlt, VirtualKeyRightAlt);
+        bool shift = IsModifierHeld(VirtualKeyShift, VirtualKeyLeftShift, VirtualKeyRightShift);
+        bool win = IsModifierHeld(VirtualKeyLeftWin, VirtualKeyRightWin);
         lock (this.registrationLock)
         {
             foreach (Registration registration in this.registrations)
@@ -419,10 +438,10 @@ public class WindowsGlobalHotkeyService : IGlobalHotkeyService, IDisposable
                 {
                     continue;
                 }
-                if (registration.Ctrl != this.ctrlDown
-                    || registration.Alt != this.altDown
-                    || registration.Shift != this.shiftDown
-                    || registration.Win != this.winDown)
+                if (registration.Ctrl != ctrl
+                    || registration.Alt != alt
+                    || registration.Shift != shift
+                    || registration.Win != win)
                 {
                     continue;
                 }
@@ -432,25 +451,23 @@ public class WindowsGlobalHotkeyService : IGlobalHotkeyService, IDisposable
         return null;
     }
 
-    /// <summary>更新修饰键按下状态；低级键盘钩子线程独占访问。</summary>
-    private void UpdateModifierState(int virtualKey, bool isDown)
+    /// <summary>读取虚拟键当前是否按下（高位为按下标记）。</summary>
+    private static bool IsKeyPhysicallyDown(int virtualKey)
     {
-        if (virtualKey == VirtualKeyLeftControl || virtualKey == VirtualKeyRightControl || virtualKey == VirtualKeyControl)
+        return (GetAsyncKeyState(virtualKey) & unchecked((short)0x8000)) != 0;
+    }
+
+    /// <summary>任一左右或通用修饰键处于按下状态即视为按下。</summary>
+    private static bool IsModifierHeld(params int[] virtualKeys)
+    {
+        foreach (int virtualKey in virtualKeys)
         {
-            this.ctrlDown = isDown;
+            if (IsKeyPhysicallyDown(virtualKey))
+            {
+                return true;
+            }
         }
-        else if (virtualKey == VirtualKeyLeftAlt || virtualKey == VirtualKeyRightAlt || virtualKey == VirtualKeyAlt)
-        {
-            this.altDown = isDown;
-        }
-        else if (virtualKey == VirtualKeyLeftShift || virtualKey == VirtualKeyRightShift || virtualKey == VirtualKeyShift)
-        {
-            this.shiftDown = isDown;
-        }
-        else if (virtualKey == VirtualKeyLeftWin || virtualKey == VirtualKeyRightWin)
-        {
-            this.winDown = isDown;
-        }
+        return false;
     }
 
     private static bool IsModifierKey(int virtualKey)

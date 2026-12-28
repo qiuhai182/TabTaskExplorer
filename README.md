@@ -88,15 +88,16 @@ dotnet test TabTaskExplorer.sln
 
 ### 打包（Windows）
 
-仓库根目录提供一键构建脚本，产物输出到 `output\`：
+仓库根目录提供一键构建脚本，默认发布**自包含单文件** `output\TabTaskExplorer.exe`，最终用户无需安装 .NET 运行时即可直接运行；仅编译打包时需要 .NET 10 SDK：
 
 ```bat
-build.bat        :: 框架依赖单文件 output\TabTaskExplorer.exe（需安装 .NET 10 运行时）
-build.bat full   :: 自包含单文件（无需运行时，体积较大）
+build.bat             :: 自包含单文件 output\TabTaskExplorer.exe（默认，无需安装 .NET 运行时，体积较大）
+build.bat full        :: 同默认（兼容旧用法，自包含单文件）
+build.bat framework   :: 框架依赖单文件（需安装 .NET 10 运行时，体积较小）
 
-start.bat        :: 启动应用（已在运行时提示）
-stop.bat         :: 停止应用（应用关闭即缩到托盘，故为强制结束）
-restart.bat      :: 重启应用
+start.bat             :: 启动应用（已在运行时提示）
+stop.bat              :: 停止应用（应用关闭即缩到托盘，故为强制结束）
+restart.bat           :: 重启应用
 ```
 
 ### 在 Visual Studio 2013 中编译与启动（包装工程）
@@ -157,7 +158,7 @@ src/
 - [ ] 鼠标拖拽移动 / 复制文件
 
 ### 发布
-- [x] build.bat 一键构建脚本（Windows，输出到 output）
+- [x] build.bat 一键构建脚本（Windows，默认自包含单文件输出到 output）
 - [ ] 安装器与多平台发布包
 
 ## 参与贡献

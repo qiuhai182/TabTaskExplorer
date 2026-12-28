@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -31,6 +32,9 @@ public partial class CapturePanel : UserControl
     /// <summary>是否已越过阈值发起系统拖拽。</summary>
     private bool historyDragStarted;
 
+    /// <summary>当前挂接属性监听的视图模型。</summary>
+    private CaptureTabViewModel? observedViewModel;
+
     public CapturePanel()
     {
         this.InitializeComponent();
@@ -42,6 +46,70 @@ public partial class CapturePanel : UserControl
             RoutingStrategies.Bubble, handledEventsToo: true);
         this.HistoryList.AddHandler(InputElement.PointerReleasedEvent, this.OnHistoryPointerReleased,
             RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    /// <summary>数据上下文变化时挂接视图模型属性监听，并按当前视图模式应用产物历史模板。</summary>
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (this.observedViewModel != null)
+        {
+            this.observedViewModel.PropertyChanged -= this.OnViewModelPropertyChanged;
+        }
+        this.observedViewModel = this.ViewModel;
+        if (this.observedViewModel != null)
+        {
+            this.observedViewModel.PropertyChanged += this.OnViewModelPropertyChanged;
+        }
+        this.ApplyHistoryViewMode();
+        this.SyncHistorySelectionToViewModel();
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(CaptureTabViewModel.HistoryViewMode))
+        {
+            this.ApplyHistoryViewMode();
+        }
+    }
+
+    /// <summary>按顶部「查看」菜单的视图模式切换产物历史显示模板。</summary>
+    private void ApplyHistoryViewMode()
+    {
+        CaptureTabViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+        string resourceName = viewModel.HistoryViewMode switch
+        {
+            FileViewMode.ExtraLargeIcons or FileViewMode.LargeIcons or FileViewMode.MediumIcons or FileViewMode.Tile
+                => "HistoryTileTemplate",
+            FileViewMode.SmallIcons or FileViewMode.List or FileViewMode.Content
+                => "HistoryListTemplate",
+            _ => "HistoryDetailsTemplate",
+        };
+        this.HistoryList.ItemTemplate = this.FindResource(resourceName) as DataTemplate;
+    }
+
+    /// <summary>产物历史选择变化：同步选中路径与单条选中项，供顶部菜单栏命令与详细信息窗格使用。</summary>
+    private void OnHistorySelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        this.SyncHistorySelectionToViewModel();
+    }
+
+    private void SyncHistorySelectionToViewModel()
+    {
+        CaptureTabViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+        List<string> paths = this.CollectSelectedHistoryPaths();
+        viewModel.SetSelectedHistoryPaths(paths);
+        viewModel.SelectedHistoryItem = paths.Count == 1
+            ? this.HistoryList.SelectedItems.OfType<CaptureHistoryItem>().FirstOrDefault()
+            : null;
     }
 
     /// <summary>截图录屏视图模型。</summary>

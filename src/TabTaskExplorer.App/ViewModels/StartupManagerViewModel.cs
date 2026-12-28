@@ -292,6 +292,27 @@ public class CustomStartupRow
         get { return this.Item.Enabled; }
     }
 
+    /// <summary>按类型推导的列表图标标识（由目标类型推导，不额外持久化字段）。</summary>
+    public string IconKind
+    {
+        get
+        {
+            if (this.Item.ItemType == StartupItemType.WebLink)
+            {
+                return "globe";
+            }
+            if (this.Item.ItemType == StartupItemType.Script)
+            {
+                return "code";
+            }
+            if (this.Item.ItemType == StartupItemType.Shortcut)
+            {
+                return "file";
+            }
+            return "monitor";
+        }
+    }
+
     /// <summary>本次开机的执行状态文字。</summary>
     public string BootStateText { get; private set; }
 
@@ -340,6 +361,9 @@ public class StartupManagerViewModel : INotifyPropertyChanged, IColumnWidthViewM
     private string editArguments = string.Empty;
     private int editDelaySeconds = 0;
     private bool editEnabled = true;
+    private string autoDerivedName = string.Empty;
+    private string autoDerivedArguments = string.Empty;
+    private string editDerivedInfo = string.Empty;
 
     /// <inheritdoc />
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -521,14 +545,26 @@ public class StartupManagerViewModel : INotifyPropertyChanged, IColumnWidthViewM
         }
     }
 
-    /// <summary>编辑表单：启动目标。</summary>
+    /// <summary>编辑表单：启动目标；修改后自动解析并填充名称、类型、参数等字段。</summary>
     public string EditTarget
     {
         get { return this.editTarget; }
         set
         {
             this.editTarget = value ?? string.Empty;
+            this.ApplyTargetAutoFill(this.editTarget);
             this.RaisePropertyChanged(nameof(this.EditTarget));
+        }
+    }
+
+    /// <summary>启动目标解析结果摘要（展示推导出的类型、名称、参数、工作目录与图标）。</summary>
+    public string EditDerivedInfo
+    {
+        get { return this.editDerivedInfo; }
+        private set
+        {
+            this.editDerivedInfo = value ?? string.Empty;
+            this.RaisePropertyChanged(nameof(this.EditDerivedInfo));
         }
     }
 
@@ -1296,22 +1332,75 @@ public class StartupManagerViewModel : INotifyPropertyChanged, IColumnWidthViewM
     /// <summary>清空编辑表单，进入新建自定义启动项状态。</summary>
     public void NewCustom()
     {
+        this.autoDerivedName = string.Empty;
+        this.autoDerivedArguments = string.Empty;
         this.EditingId = string.Empty;
         this.EditName = string.Empty;
         this.EditKindIndex = 0;
-        this.EditTarget = string.Empty;
+        this.editTarget = string.Empty;
         this.EditArguments = string.Empty;
         this.EditDelaySeconds = 0;
         this.EditEnabled = true;
+        this.EditDerivedInfo = string.Empty;
         this.selectedCustomItem = null;
         this.RaisePropertyChanged(nameof(this.SelectedCustomItem));
-        this.StatusText = "已切换到新建自定义启动项，填写完成后点「保存」";
+        this.RaisePropertyChanged(nameof(this.EditTarget));
+        this.StatusText = "已切换到新建自定义启动项，填写启动目标后其余字段自动填充，再点「保存」";
         UiLogger.Log("启动项", "界面操作：新建自定义启动项，编辑表单已清空");
+    }
+
+    /// <summary>
+    /// 根据启动目标自动推导类型、名称、参数与工作目录；
+    /// 用户已手工修改的名称或参数不会被覆盖，只有空值或沿仍是上次自动推导值时才更新。
+    /// </summary>
+    private void ApplyTargetAutoFill(string target)
+    {
+        CustomStartupTargetInfo? parsed = CustomStartupTargetParser.Parse(target);
+        if (parsed == null)
+        {
+            this.EditDerivedInfo = string.Empty;
+            return;
+        }
+        this.EditKindIndex = StartupItemType.ToIndex(parsed.ItemType);
+        if (string.IsNullOrWhiteSpace(this.editName)
+            || string.Equals(this.editName, this.autoDerivedName, StringComparison.Ordinal))
+        {
+            this.EditName = parsed.Name;
+            this.autoDerivedName = parsed.Name;
+        }
+        if (string.IsNullOrWhiteSpace(this.editArguments)
+            || string.Equals(this.editArguments, this.autoDerivedArguments, StringComparison.Ordinal))
+        {
+            this.EditArguments = parsed.Arguments;
+            this.autoDerivedArguments = parsed.Arguments;
+        }
+        StringBuilder info = new StringBuilder();
+        info.Append("已解析：类型=").Append(StartupItemType.Describe(parsed.ItemType))
+            .Append(" · 名称=").Append(parsed.Name);
+        if (!string.IsNullOrWhiteSpace(parsed.Arguments))
+        {
+            info.Append(" · 参数=").Append(parsed.Arguments);
+        }
+        if (!string.IsNullOrWhiteSpace(parsed.WorkingDirectory))
+        {
+            info.Append(" · 工作目录=").Append(parsed.WorkingDirectory);
+        }
+        info.Append(" · 图标=").Append(parsed.IconKind);
+        this.EditDerivedInfo = info.ToString();
+        this.StatusText = "已根据启动目标自动填充其余字段，可直接点「保存」";
+        UiLogger.Log("启动项", "自动解析启动目标：目标=" + parsed.Target + " 类型=" + parsed.ItemType
+            + " 名称=" + parsed.Name + " 参数=" + parsed.Arguments
+            + " 工作目录=" + parsed.WorkingDirectory);
     }
 
     /// <summary>保存编辑表单中的自定义启动项。</summary>
     public string SaveCustom()
     {
+        // 兜底：若文本框尚未回写绑定，保存前仍按启动目标补齐自动推导字段
+        if (string.IsNullOrWhiteSpace(this.EditName) && !string.IsNullOrWhiteSpace(this.EditTarget))
+        {
+            this.ApplyTargetAutoFill(this.EditTarget);
+        }
         CustomStartupItem? saved = this.customService.Save(this.EditingId, this.EditName,
             StartupItemType.FromIndex(this.EditKindIndex), this.EditTarget, this.EditArguments,
             this.EditDelaySeconds, this.EditEnabled);
@@ -1334,9 +1423,12 @@ public class StartupManagerViewModel : INotifyPropertyChanged, IColumnWidthViewM
     private void LoadEditFields(CustomStartupItem item)
     {
         this.EditingId = item.Id;
+        this.EditTarget = item.Target;
+        CustomStartupTargetInfo? parsed = CustomStartupTargetParser.Parse(item.Target);
+        this.autoDerivedName = parsed == null ? string.Empty : parsed.Name;
+        this.autoDerivedArguments = parsed == null ? string.Empty : parsed.Arguments;
         this.EditName = item.Name;
         this.EditKindIndex = StartupItemType.ToIndex(item.ItemType);
-        this.EditTarget = item.Target;
         this.EditArguments = item.Arguments;
         this.EditDelaySeconds = item.DelaySeconds;
         this.EditEnabled = item.Enabled;

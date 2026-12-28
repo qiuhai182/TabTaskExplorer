@@ -15,6 +15,7 @@ using TabTaskExplorer.Kernel.Capture;
 using TabTaskExplorer.Kernel.Media;
 using TabTaskExplorer.Kernel.Ocr;
 using TabTaskExplorer.Kernel.Services;
+using TabTaskExplorer.Platform.Windows;
 
 namespace TabTaskExplorer.App.Services.Capture;
 
@@ -186,6 +187,7 @@ public class CaptureCoordinator : IDisposable
     public void Attach(MainWindowViewModel mainViewModel)
     {
         this.viewModel = mainViewModel;
+        RegisterOwnMainWindowHandle();
         this.ReloadGlobalHotkeys();
         UiLogger.Log("截图录屏", "协调器已绑定主窗口：全局快捷键注册状态=" + this.hotkeyStatusText
             + " 截图能力=全部屏幕:" + this.CaptureCapabilities.FullScreen
@@ -830,14 +832,24 @@ public class CaptureCoordinator : IDisposable
         public bool WasHidden;
     }
 
+    /// <summary>把本程序主窗口句柄登记给 Windows 框选预选器，使自己的界面可被预选与截取。</summary>
+    private static void RegisterOwnMainWindowHandle()
+    {
+        MainWindow? window = WindowRegistry.Primary;
+        IPlatformHandle? platformHandle = window?.TryGetPlatformHandle();
+        WindowsScreenRegionDetector.RegisterOwnMainWindow(platformHandle == null ? IntPtr.Zero : platformHandle.Handle);
+    }
+
     /// <summary>
     /// 按目标类型判定是否需要临时隐藏主窗口：
-    /// 区域与主窗口相交才隐藏；活动窗口且目标是本程序窗口不隐藏；全屏一律不隐藏（按用户所见截取）。
+    /// 目标是本程序自己的窗口/界面时一律不隐藏（支持给自己截图）；
+    /// 其余区域与主窗口相交且勾选了「截图时隐藏主窗口」才隐藏；全屏一律不隐藏（按用户所见截取）。
     /// </summary>
     private MainWindowCaptureState? PrepareMainWindowForCapture(CaptureTarget target, CaptureArea area, string sceneName)
     {
         MainWindowViewModel? mainViewModel = this.viewModel;
         MainWindow? window = WindowRegistry.Primary;
+        RegisterOwnMainWindowHandle();
         string targetType = "全屏";
         if (target == CaptureTarget.Region)
         {
@@ -855,19 +867,13 @@ public class CaptureCoordinator : IDisposable
         }
         PixelRect windowRect = GetMainWindowPixelRect(window);
         bool intersects = area.IsValid && Intersects(area, windowRect);
-        bool ownWindowTarget = false;
-        if (target == CaptureTarget.ActiveWindow)
-        {
-            IntPtr foreground = this.foregroundWindowService.CaptureForegroundWindow();
-            IntPtr self = window.TryGetPlatformHandle() == null ? IntPtr.Zero : window.TryGetPlatformHandle().Handle;
-            ownWindowTarget = foreground != IntPtr.Zero && self != IntPtr.Zero && foreground == self;
-        }
+        IntPtr foreground = this.foregroundWindowService.CaptureForegroundWindow();
+        IntPtr self = window.TryGetPlatformHandle() == null ? IntPtr.Zero : window.TryGetPlatformHandle().Handle;
+        // 前台窗口属于本程序（主窗口、框选遮罩等）时，说明用户要截取自己的界面，不能临时隐藏主窗口
+        bool ownWindowTarget = foreground != IntPtr.Zero
+            && (foreground == self || this.foregroundWindowService.IsOwnProcessWindow(foreground));
         bool needHide = false;
-        if (targetType == "区域")
-        {
-            needHide = intersects;
-        }
-        else if (targetType == "窗口")
+        if (targetType == "区域" || targetType == "窗口")
         {
             needHide = intersects && !ownWindowTarget;
         }

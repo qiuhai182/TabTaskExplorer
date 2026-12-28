@@ -62,7 +62,7 @@ public partial class MainWindow : Window
 
     private readonly List<ListBoxItem> tabHooked = new List<ListBoxItem>();
     private readonly Dictionary<BrowserTabViewModel, BrowserPanel> browserPanels = new Dictionary<BrowserTabViewModel, BrowserPanel>();
-    private FileTabViewModel? breadcrumbTab;
+    private INotifyPropertyChanged? breadcrumbTab;
     private TaskCenterWindow? taskCenterWindow;
     private bool navSyncing;
     private bool navSelectionChangedDuringPress;
@@ -100,9 +100,16 @@ public partial class MainWindow : Window
     /// <summary>阅读/网页切换按钮当前挂接的浏览器会话（用于监听 IsReaderMode / ReaderAvailable 变化）。</summary>
     private BrowserTabViewModel? readerToggleBrowser;
 
+    /// <summary>「复制」按钮的变体二级菜单：单击复制文件，单击与悬停都可展开。</summary>
+    private MenuFlyout? copyVariantFlyout;
+
+    /// <summary>复制变体菜单当前是否展开（避免悬停与单击重复 ShowAt）。</summary>
+    private bool copyVariantFlyoutOpen;
+
     public MainWindow()
     {
         this.InitializeComponent();
+        this.InitializeCopyVariantFlyout();
         UiLogger.AttachWindow(this);
         UiLogger.Log("程序行为", "主窗口创建完成");
         // 标签拖动排序与拖出成新窗口：按下 / 移动 / 释放三个阶段在标签条上统一处理
@@ -756,6 +763,12 @@ public partial class MainWindow : Window
         }
         if (string.Equals(actionName, "ToggleInfoPane", StringComparison.Ordinal))
         {
+            if (viewModel.SelectedTab is CaptureTabViewModel captureTab)
+            {
+                captureTab.ShowInfoPane = !captureTab.ShowInfoPane;
+                UiLogger.Log("快捷键", "快捷键切换详细信息窗格：目标=截图录屏产物历史 当前值=" + captureTab.ShowInfoPane);
+                return;
+            }
             if (fileTab == null)
             {
                 UiLogger.Log("快捷键", "快捷键切换详细信息窗格被忽略：当前没有文件标签");
@@ -797,16 +810,32 @@ public partial class MainWindow : Window
         }
         if (string.Equals(actionName, "Copy", StringComparison.Ordinal))
         {
+            if (viewModel.SelectedTab is CaptureTabViewModel)
+            {
+                _ = this.CopySelectionAsync("files", "复制");
+                return;
+            }
             viewModel.CopyCheckedToClipboard();
             return;
         }
         if (string.Equals(actionName, "Cut", StringComparison.Ordinal))
         {
+            if (viewModel.SelectedTab is CaptureTabViewModel)
+            {
+                this.OnToolbarCutClick(null, new RoutedEventArgs());
+                return;
+            }
             viewModel.CutCheckedToClipboard();
             return;
         }
         if (string.Equals(actionName, "Paste", StringComparison.Ordinal))
         {
+            if (viewModel.SelectedTab is CaptureTabViewModel capturePasteTab)
+            {
+                _ = viewModel.PasteFromClipboardAsync(capturePasteTab.OutputDirectory);
+                capturePasteTab.RefreshHistory();
+                return;
+            }
             _ = viewModel.PasteFromClipboardAsync(null);
             return;
         }
@@ -1352,10 +1381,10 @@ public partial class MainWindow : Window
 
     // ======== 面包屑地址栏 + 状态栏 + 侧边栏联动 ========
 
-    /// <summary>挂接当前选中文件标签的属性监听（驱动面包屑与状态栏联动）。</summary>
+    /// <summary>挂接当前选中标签的属性监听（驱动地址栏、面包屑与状态栏联动，覆盖全部标签类型）。</summary>
     private void AttachSelectedTabListener()
     {
-        FileTabViewModel? current = this.ViewModel?.SelectedFileTab;
+        INotifyPropertyChanged? current = this.ViewModel?.SelectedTab;
         if (object.ReferenceEquals(current, this.breadcrumbTab))
         {
             return;
@@ -1371,13 +1400,23 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>文件标签属性变化：路径变化重建面包屑，列表变化刷新项目数。</summary>
+    /// <summary>当前标签属性变化：地址 / 网址变化重建地址栏，列表变化刷新项目数。</summary>
     private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(FileTabViewModel.CurrentPath))
+        if (e.PropertyName == nameof(FileTabViewModel.CurrentPath)
+            || e.PropertyName == nameof(MediaTabViewModel.CurrentDirectory)
+            || e.PropertyName == nameof(CaptureTabViewModel.OutputDirectory)
+            || e.PropertyName == nameof(DiskViewPanelViewModel.RootPathInput)
+            || e.PropertyName == nameof(CompareTabViewModel.LeftPath)
+            || e.PropertyName == nameof(CompareTabViewModel.RightPath)
+            || e.PropertyName == nameof(EditorTabViewModel.RemotePath)
+            || e.PropertyName == nameof(IdeEditorTabViewModel.LocationText)
+            || e.PropertyName == nameof(TerminalTabViewModel.LogFilePath)
+            || e.PropertyName == nameof(SearchTabViewModel.QueryText))
         {
             this.RebuildBreadcrumb();
             this.UpdateNavSelection();
+            this.UpdateAddressBarMode();
         }
         else if (e.PropertyName == nameof(FileTabViewModel.VisibleRows))
         {
@@ -1387,7 +1426,9 @@ public partial class MainWindow : Window
             || e.PropertyName == nameof(LocationTabViewModel.DisplayTitle)
             || e.PropertyName == nameof(LocationTabViewModel.LocationText)
             || e.PropertyName == nameof(LocationTabViewModel.SummaryText)
-            || e.PropertyName == nameof(LocationTabViewModel.Title))
+            || e.PropertyName == nameof(LocationTabViewModel.Title)
+            || e.PropertyName == nameof(MediaTabViewModel.Title)
+            || e.PropertyName == nameof(BrowserTabViewModel.Url))
         {
             this.RebuildBreadcrumb();
             this.UpdateStatusCount();
@@ -1411,7 +1452,14 @@ public partial class MainWindow : Window
         FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
         if (tab == null)
         {
-            this.StatusCountText.Text = "—";
+            if (this.ViewModel?.SelectedTab is MediaTabViewModel mediaTab)
+            {
+                this.StatusCountText.Text = mediaTab.Playlist.SummaryText;
+            }
+            else
+            {
+                this.StatusCountText.Text = "—";
+            }
             return;
         }
         if (tab is LocationTabViewModel locationTab && locationTab.IsWebMode)
@@ -1422,52 +1470,85 @@ public partial class MainWindow : Window
         this.StatusCountText.Text = tab.VisibleRows.Count + " 个项目";
     }
 
-    /// <summary>按当前路径重建面包屑分段。</summary>
+    /// <summary>地址栏显示一整段文字（网页 URL、远程路径、比对路径或无路径标签标题）。</summary>
+    private void AddAddressText(string text)
+    {
+        TextBlock addressText = new TextBlock
+        {
+            Text = text,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 6, 0),
+            FontSize = 12,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = this.FindResource("TextPrimaryBrush") as IBrush,
+        };
+        this.BreadcrumbPanel.Children.Add(addressText);
+    }
+
+    /// <summary>按当前选中标签重建地址栏：文件夹 / 播放列表 / 截图目录 / 磁盘视图走面包屑，网页与其他标签显示其当前地址或标题。</summary>
     private void RebuildBreadcrumb()
     {
         this.BreadcrumbPanel.Children.Clear();
-        FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
-        if (tab is LocationTabViewModel webTab && webTab.IsWebMode)
+        object? selected = this.ViewModel?.SelectedTab;
+        if (selected is LocationTabViewModel webTab && webTab.IsWebMode)
         {
             // 网页模式：地址栏显示完整 URL（点击空白进入编辑并全选）
-            TextBlock urlText = new TextBlock
-            {
-                Text = string.IsNullOrEmpty(webTab.LocationText) ? "输入网址或搜索词后按回车" : webTab.LocationText,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                Margin = new Thickness(6, 0, 6, 0),
-                FontSize = 12,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Foreground = this.FindResource("TextPrimaryBrush") as IBrush,
-            };
-            this.BreadcrumbPanel.Children.Add(urlText);
+            this.AddAddressText(string.IsNullOrEmpty(webTab.LocationText) ? "输入网址或搜索词后按回车" : webTab.LocationText);
             return;
         }
-        string path = tab?.CurrentPath ?? string.Empty;
-        this.AddBreadcrumbSegment("此电脑", string.Empty);
-        if (!string.IsNullOrEmpty(path))
+        string? path = null;
+        if (selected is FileTabViewModel fileTab)
         {
-            string[] parts = path.TrimEnd('\\').Split('\\');
-            string accumulated = string.Empty;
-            foreach (string part in parts)
+            path = fileTab.CurrentPath;
+        }
+        else if (selected is MediaTabViewModel mediaTab)
+        {
+            // 播放列表：显示当前媒体所在目录，而不是固定的「此电脑」
+            path = mediaTab.CurrentDirectory;
+        }
+        else if (selected is CaptureTabViewModel captureTab)
+        {
+            path = captureTab.OutputDirectory;
+        }
+        else if (selected is DiskViewPanelViewModel diskTab)
+        {
+            path = diskTab.RootPathInput;
+        }
+        if (path != null && (path.Length == 0 || path.Contains('\\') || path.Contains(':')))
+        {
+            this.AddBreadcrumbSegment("此电脑", string.Empty);
+            if (!string.IsNullOrEmpty(path))
             {
-                if (part.Length == 0)
+                string[] parts = path.TrimEnd('\\').Split('\\');
+                string accumulated = string.Empty;
+                foreach (string part in parts)
                 {
-                    continue;
+                    if (part.Length == 0)
+                    {
+                        continue;
+                    }
+                    if (part.EndsWith(":", StringComparison.Ordinal))
+                    {
+                        accumulated = part + "\\";
+                        this.AddBreadcrumbSegment(part + "\\", accumulated);
+                        continue;
+                    }
+                    accumulated = accumulated.TrimEnd('\\') + "\\" + part;
+                    this.AddBreadcrumbSegment(part, accumulated);
                 }
-                if (part.EndsWith(":", StringComparison.Ordinal))
-                {
-                    accumulated = part + "\\";
-                    this.AddBreadcrumbSegment(part + "\\", accumulated);
-                    continue;
-                }
-                accumulated = accumulated.TrimEnd('\\') + "\\" + part;
-                this.AddBreadcrumbSegment(part, accumulated);
             }
+            return;
         }
-        else
-        {
-            // 此电脑视图：仅保留「此电脑」根分段
-        }
+        // 其他标签显示各自的地址或位置文字，不再一律显示「此电脑」
+        string text = string.Empty;
+        if (path != null) { text = path; }
+        else if (selected is EditorTabViewModel editorTab) { text = editorTab.RemotePath; }
+        else if (selected is IdeEditorTabViewModel ideTab) { text = ideTab.LocationText; }
+        else if (selected is TerminalTabViewModel terminalTab) { text = terminalTab.LogFilePath; }
+        else if (selected is SearchTabViewModel searchTab) { text = searchTab.QueryText; }
+        else if (selected is CompareTabViewModel compareTab) { text = compareTab.LeftPath + " ↔ " + compareTab.RightPath; }
+        else if (selected is ITabView tabView) { text = tabView.Title; }
+        this.AddAddressText(string.IsNullOrEmpty(text) ? "此电脑" : text);
     }
 
     /// <summary>向面包屑追加一个分段（前面加分隔箭头）。</summary>
@@ -1502,13 +1583,19 @@ public partial class MainWindow : Window
         {
             string targetDirectory = string.IsNullOrEmpty(path) ? "此电脑" : path;
             FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
-            if (tab == null)
+            if (tab != null)
             {
-                UiLogger.Log("导航行为", "点击面包屑分段：目标路径=" + targetDirectory + " 当前没有文件标签，未跳转");
+                tab.OpenPath(path);
+                UiLogger.Log("导航行为", "点击面包屑分段：目标路径=" + targetDirectory + " 结果=已在当前标签打开");
                 return;
             }
-            tab.OpenPath(path);
-            UiLogger.Log("导航行为", "点击面包屑分段：目标路径=" + targetDirectory + " 结果=已在当前标签打开");
+            if (string.IsNullOrEmpty(path))
+            {
+                UiLogger.Log("导航行为", "点击面包屑分段：目标路径=此电脑 当前标签不是文件夹视图，未跳转");
+                return;
+            }
+            this.ViewModel?.OpenFolderTab(path);
+            UiLogger.Log("导航行为", "点击面包屑分段：目标路径=" + targetDirectory + " 结果=已在新文件标签打开该目录");
         }
     }
 
@@ -1516,10 +1603,15 @@ public partial class MainWindow : Window
     private void OnBreadcrumbEditClick(object? sender, RoutedEventArgs e)
     {
         FileTabViewModel? selectedTab = this.ViewModel?.SelectedFileTab;
+        if (selectedTab == null)
+        {
+            UiLogger.Log("程序行为", "点击路径区空白进入地址编辑：当前标签不是可编辑路径的文件夹 / 网页标签，保持地址展示态");
+            return;
+        }
         bool webMode = selectedTab is LocationTabViewModel webTab && webTab.IsWebMode;
         string editText = webMode
-            ? ((LocationTabViewModel)selectedTab!).LocationText
-            : (selectedTab?.CurrentPath ?? string.Empty);
+            ? ((LocationTabViewModel)selectedTab).LocationText
+            : (selectedTab.CurrentPath ?? string.Empty);
         UiLogger.Log("程序行为", "点击路径区空白进入地址编辑：" + (webMode ? "当前网址=" : "当前路径=")
             + (string.IsNullOrEmpty(editText) ? (webMode ? "空白起始页" : "此电脑") : editText)
             + " 结果=已显示地址输入框并全选内容");
@@ -2008,12 +2100,61 @@ public partial class MainWindow : Window
 
     // ======== 工具栏（TabX 同款按钮组） ========
 
-    /// <summary>查看菜单：切换到指定视图模式。</summary>
+    /// <summary>构建「复制」按钮的二级变体菜单（单击复制文件，悬停 / 单击均可展开）。</summary>
+    private void InitializeCopyVariantFlyout()
+    {
+        MenuFlyout flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        flyout.Opened += (_, _) => this.copyVariantFlyoutOpen = true;
+        flyout.Closed += (_, _) => this.copyVariantFlyoutOpen = false;
+        (string Header, string Tag)[] variants = new (string, string)[]
+        {
+            ("复制", "files"),
+            ("复制文件所在路径", "dir"),
+            ("复制文件完整路径", "full"),
+            ("复制文件名称", "name"),
+            ("复制文件名称（带扩展名）", "nameext"),
+        };
+        foreach ((string header, string tag) in variants)
+        {
+            MenuItem item = new MenuItem { Header = header, Tag = tag };
+            item.Click += this.OnCopyVariantClick;
+            flyout.Items.Add(item);
+        }
+        this.copyVariantFlyout = flyout;
+    }
+
+    /// <summary>鼠标悬停「复制」按钮：展开复制变体二级菜单。</summary>
+    private void OnCopyToolButtonPointerEntered(object? sender, PointerEventArgs e)
+    {
+        if (sender is Button button && this.copyVariantFlyout != null && !this.copyVariantFlyoutOpen)
+        {
+            this.copyVariantFlyout.ShowAt(button);
+            UiLogger.Log("程序行为", "悬停工具栏复制按钮：结果=已展开复制变体二级菜单");
+        }
+    }
+
+    /// <summary>工具栏「复制」按钮单击：先执行默认复制文件，再展开复制变体二级菜单。</summary>
+    private async void OnToolbarCopyClick(object? sender, RoutedEventArgs e)
+    {
+        await this.CopySelectionAsync("files", "复制");
+        if (sender is Button button && this.copyVariantFlyout != null && !this.copyVariantFlyoutOpen)
+        {
+            this.copyVariantFlyout.ShowAt(button);
+            UiLogger.Log("程序行为", "点击工具栏复制按钮：结果=已执行复制文件并展开复制变体二级菜单");
+        }
+    }
+
+    /// <summary>查看菜单：切换到指定视图模式（文件标签与截图产物历史均适用）。</summary>
     private void OnViewModeClick(object? sender, RoutedEventArgs e)
     {
         if (sender is MenuItem item && item.Tag is string modeText
             && Enum.TryParse(modeText, out FileViewMode mode))
         {
+            if (this.ViewModel?.SelectedTab is CaptureTabViewModel captureTab)
+            {
+                captureTab.SetViewMode(mode);
+                return;
+            }
             FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
             if (tab == null)
             {
@@ -2035,10 +2176,54 @@ public partial class MainWindow : Window
         });
     }
 
-    /// <summary>复制菜单：按变体复制勾选条目（文件 / 所在路径 / 完整路径 / 名称 / 带扩展名名称）。</summary>
+    /// <summary>复制菜单项：按变体复制勾选条目（文件 / 所在路径 / 完整路径 / 名称 / 带扩展名名称）。</summary>
     private async void OnCopyVariantClick(object? sender, RoutedEventArgs e)
     {
-        FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
+        string variant = sender is MenuItem item && item.Tag is string tag ? tag : "files";
+        string header = sender is MenuItem menuItem ? (menuItem.Header?.ToString() ?? "复制") : "复制";
+        await this.CopySelectionAsync(variant, header);
+    }
+
+    /// <summary>把当前文件标签勾选项或截图产物历史选中项按指定变体写入剪贴板。</summary>
+    private async Task CopySelectionAsync(string variant, string header)
+    {
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+        // 截图与录屏的产物历史按文件夹视图处理：选中路径直接参与顶部复制命令
+        if (viewModel.SelectedTab is CaptureTabViewModel captureTab)
+        {
+            List<string> paths = captureTab.SelectedHistoryPaths
+                .Where(path => !string.IsNullOrEmpty(path)).ToList();
+            if (paths.Count == 0)
+            {
+                captureTab.ShowStatus("请先勾选要复制的产物历史条目");
+                UiLogger.Log("程序行为", "点击复制菜单项：目标=产物历史 复制方式=" + header + " 当前没有选中的条目，未复制");
+                return;
+            }
+            if (variant == "files")
+            {
+                viewModel.CopyPathsToClipboard(paths);
+                UiLogger.Log("程序行为", "点击复制菜单项：目标=产物历史 复制方式=" + header
+                    + " 选中条目数=" + paths.Count + " 结果=已复制到内部剪贴板");
+                return;
+            }
+            string capturePayload = string.Join(Environment.NewLine, paths.Select(path => variant switch
+            {
+                "dir" => Path.GetDirectoryName(path) ?? string.Empty,
+                "full" => path,
+                "name" => Path.GetFileNameWithoutExtension(path),
+                "nameext" => Path.GetFileName(path),
+                _ => path,
+            }));
+            await this.WriteTextToClipboardAsync(capturePayload);
+            UiLogger.Log("程序行为", "点击复制菜单项：目标=产物历史 复制方式=" + header
+                + " 选中条目数=" + paths.Count + " 结果=已写入系统剪贴板");
+            return;
+        }
+        FileTabViewModel? tab = viewModel.SelectedFileTab;
         if (tab is LocationTabViewModel webTabGuard && webTabGuard.IsWebMode)
         {
             tab.ShowMessage("网页标签不支持该文件操作");
@@ -2049,21 +2234,17 @@ public partial class MainWindow : Window
             UiLogger.Log("程序行为", "点击复制菜单项：当前没有文件标签，未复制");
             return;
         }
-        if (sender is not MenuItem item || item.Tag is not string variant)
-        {
-            return;
-        }
         List<FileRow> rows = tab.GetCheckedRows();
         if (rows.Count == 0)
         {
             tab.ShowMessage("请先勾选要复制的条目");
-            UiLogger.Log("程序行为", "点击复制菜单项：复制方式=" + item.Header + " 当前没有勾选任何条目，未复制");
+            UiLogger.Log("程序行为", "点击复制菜单项：复制方式=" + header + " 当前没有勾选任何条目，未复制");
             return;
         }
         if (variant == "files")
         {
-            this.ViewModel?.CopyPathsToClipboard(rows.Select(row => row.FullPath).ToList());
-            UiLogger.Log("程序行为", "点击复制菜单项：复制方式=" + item.Header + " 勾选条目数=" + rows.Count + " 结果=已复制到内部剪贴板");
+            viewModel.CopyPathsToClipboard(rows.Select(row => row.FullPath).ToList());
+            UiLogger.Log("程序行为", "点击复制菜单项：复制方式=" + header + " 勾选条目数=" + rows.Count + " 结果=已复制到内部剪贴板");
             return;
         }
         IEnumerable<string> texts = rows.Select(row => variant switch
@@ -2075,19 +2256,46 @@ public partial class MainWindow : Window
             _ => row.FullPath,
         });
         string payload = string.Join(Environment.NewLine, texts);
-        if (this.Clipboard != null)
-        {
-            DataTransfer transfer = new DataTransfer();
-            transfer.Add(DataTransferItem.CreateText(payload));
-            await this.Clipboard.SetDataAsync(transfer);
-            UiLogger.Log("程序行为", "点击复制菜单项：复制方式=" + item.Header + " 勾选条目数=" + rows.Count + " 结果=已写入系统剪贴板");
-        }
+        await this.WriteTextToClipboardAsync(payload);
+        UiLogger.Log("程序行为", "点击复制菜单项：复制方式=" + header + " 勾选条目数=" + rows.Count + " 结果=已写入系统剪贴板");
     }
 
-    /// <summary>工具栏剪切：剪切勾选条目。</summary>
+    private async Task WriteTextToClipboardAsync(string payload)
+    {
+        if (this.Clipboard == null)
+        {
+            return;
+        }
+        DataTransfer transfer = new DataTransfer();
+        transfer.Add(DataTransferItem.CreateText(payload));
+        await this.Clipboard.SetDataAsync(transfer);
+    }
+
+    /// <summary>工具栏剪切：剪切文件标签勾选项或截图产物历史选中项。</summary>
     private void OnToolbarCutClick(object? sender, RoutedEventArgs e)
     {
-        FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+        if (viewModel.SelectedTab is CaptureTabViewModel captureTab)
+        {
+            List<string> paths = captureTab.SelectedHistoryPaths
+                .Where(path => !string.IsNullOrEmpty(path)).ToList();
+            if (paths.Count == 0)
+            {
+                captureTab.ShowStatus("请先勾选要剪切的产物历史条目");
+                UiLogger.Log("程序行为", "点击工具栏剪切按钮：目标=产物历史 当前没有选中的条目，未剪切");
+                return;
+            }
+            viewModel.CutPathsToClipboard(paths);
+            captureTab.ShowStatus("已剪切 " + paths.Count + " 项，可粘贴到产物文件夹或其他目录");
+            UiLogger.Log("程序行为", "点击工具栏剪切按钮：目标=产物历史 选中条目数=" + paths.Count
+                + " 结果=已剪切到内部剪贴板，等待粘贴到目标文件夹");
+            return;
+        }
+        FileTabViewModel? tab = viewModel.SelectedFileTab;
         if (tab is LocationTabViewModel webTabGuard && webTabGuard.IsWebMode)
         {
             tab.ShowMessage("网页标签不支持该文件操作");
@@ -2105,14 +2313,29 @@ public partial class MainWindow : Window
             UiLogger.Log("程序行为", "点击工具栏剪切按钮：当前没有勾选任何条目，未剪切");
             return;
         }
-        this.ViewModel?.CutPathsToClipboard(rows.Select(row => row.FullPath).ToList());
+        viewModel.CutPathsToClipboard(rows.Select(row => row.FullPath).ToList());
         UiLogger.Log("程序行为", "点击工具栏剪切按钮：勾选条目数=" + rows.Count + " 结果=已剪切到内部剪贴板，等待粘贴到目标文件夹");
     }
 
-    /// <summary>工具栏粘贴：粘贴剪贴板内容到当前目录。</summary>
+    /// <summary>工具栏粘贴：粘贴剪贴板内容到当前目录（截图产物历史标签则粘贴到产物目录）。</summary>
     private async void OnToolbarPasteClick(object? sender, RoutedEventArgs e)
     {
-        FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+        if (viewModel.SelectedTab is CaptureTabViewModel captureTab)
+        {
+            string target = captureTab.OutputDirectory;
+            UiLogger.Log("程序行为", "点击工具栏粘贴按钮：目标=截图产物目录=" + target
+                + " 结果=已请求粘贴剪贴板内容并刷新产物历史");
+            await viewModel.PasteFromClipboardAsync(target);
+            captureTab.RefreshHistory();
+            captureTab.ShowStatus("已把剪贴板中的文件粘贴到产物目录：" + target);
+            return;
+        }
+        FileTabViewModel? tab = viewModel.SelectedFileTab;
         if (tab is LocationTabViewModel webTabGuard && webTabGuard.IsWebMode)
         {
             tab.ShowMessage("网页标签不支持该文件操作");
@@ -2126,10 +2349,7 @@ public partial class MainWindow : Window
         UiLogger.Log("程序行为", "点击工具栏粘贴按钮：目标目录="
             + (string.IsNullOrEmpty(tab.CurrentPath) ? "此电脑" : tab.CurrentPath)
             + " 结果=已请求粘贴剪贴板内容（剪贴板为空或目标目录不可写时由界面提示）");
-        if (this.ViewModel != null)
-        {
-            await this.ViewModel.PasteFromClipboardAsync(null);
-        }
+        await viewModel.PasteFromClipboardAsync(null);
     }
 
     /// <summary>标签右键菜单"粘贴"：把剪贴板条目粘贴进该标签所在目录。</summary>
@@ -2379,6 +2599,13 @@ public partial class MainWindow : Window
 
     private void OnToolbarInfoPaneClick(object? sender, RoutedEventArgs e)
     {
+        if (this.ViewModel?.SelectedTab is CaptureTabViewModel captureTab)
+        {
+            captureTab.ShowInfoPane = !captureTab.ShowInfoPane;
+            UiLogger.Log("程序行为", "点击信息面板按钮：目标=截图录屏产物历史 结果=详细信息窗格已"
+                + (captureTab.ShowInfoPane ? "显示" : "隐藏"));
+            return;
+        }
         FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
         if (tab == null)
         {
@@ -3092,17 +3319,19 @@ public partial class MainWindow : Window
         MainWindowViewModel? viewModel = this.ViewModel;
         LocationTabViewModel? tab = viewModel?.SelectedTab as LocationTabViewModel;
         bool web = tab != null && tab.IsWebMode;
+        // 非文件标签（播放列表 / 截图与录屏等）只显示地址，隐藏无效的「上一级」与目录搜索
+        bool hideFolderControls = web || viewModel?.SelectedFileTab == null;
         if (this.UpButton != null)
         {
-            this.UpButton.IsVisible = !web;
+            this.UpButton.IsVisible = !hideFolderControls;
         }
         if (this.SearchBox != null)
         {
-            this.SearchBox.IsVisible = !web;
+            this.SearchBox.IsVisible = !hideFolderControls;
         }
         if (this.AddressRow != null && this.AddressRow.ColumnDefinitions.Count >= 3)
         {
-            this.AddressRow.ColumnDefinitions[2].Width = web ? new GridLength(0) : new GridLength(240);
+            this.AddressRow.ColumnDefinitions[2].Width = hideFolderControls ? new GridLength(0) : new GridLength(240);
         }
         this.UpdateBookmarkIndicator();
     }
@@ -3324,6 +3553,16 @@ public partial class MainWindow : Window
             return;
         }
         this.OpenWebUrlInCurrentTab(item.Url);
+    }
+
+    /// <summary>顶部书签栏：点击网页书签 / 导入文件夹右上角的叉号，从收藏或导入列表移除并持久化。</summary>
+    private void OnWebBookmarkUnpinClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.DataContext is not BrowserBookmarkItemViewModel item)
+        {
+            return;
+        }
+        this.ViewModel?.RemoveWebBookmarkItem(item);
     }
 
     private void PopulateBookmarkMenu(Avalonia.Controls.ItemCollection items, IEnumerable<BrowserBookmarkItemViewModel> entries)

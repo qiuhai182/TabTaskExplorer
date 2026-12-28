@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:svc="using:TabTaskExplorer.App.Services"
         x:Class="TabTaskExplorer.App.Views.SettingsWindow"
-        Title="TabTaskExplorer 设置" Width="900" Height="640" ShowInTaskbar="False"
+        Title="TabTaskExplorer 设置" Width="900" Height="640" MinWidth="680" MinHeight="480" ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">
   <Grid RowDefinitions="*,Auto">
     <Grid Grid.Row="0" ColumnDefinitions="150,*">
@@ -20,8 +20,10 @@
         <ListBoxItem Content="截图与录屏" />
         <ListBoxItem Content="关于" />
       </ListBox>
-      <ScrollViewer Grid.Column="1" Margin="16">
-        <Panel>
+      <!-- 页面容器使用 StackPanel 计算真实内容高度；常显垂直滚动条，窄窗口下内容不裁切 -->
+      <ScrollViewer Grid.Column="1" Margin="16" VerticalScrollBarVisibility="Visible"
+                    HorizontalScrollBarVisibility="Auto" AllowAutoHide="False">
+        <StackPanel>
           <StackPanel x:Name="BasicPage" Spacing="12">
             <TextBlock Text="基本设置" FontWeight="Medium" />
             <CheckBox Content="开机启动（Windows 注册表 / Linux 自启动 / macOS LaunchAgent）" IsChecked="{Binding AutoStart, Mode=TwoWay}" />
@@ -64,27 +66,31 @@
             </StackPanel>
             <TextBlock x:Name="ShortcutDisabledHint" IsVisible="False" TextWrapping="Wrap" Opacity="0.8"
                        Text="当前已停用全部快捷键：应用内与系统全局快捷键均不响应，点击「恢复默认快捷键」可重新启用。" />
-            <ItemsControl x:Name="ShortcutList">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Grid ColumnDefinitions="200,60,Auto,60" Margin="0,3">
-                    <ComboBox Grid.Column="0" Width="190" ItemsSource="{x:Static svc:ShortcutActionCatalog.All}"
-                              SelectedItem="{Binding ActionOption, Mode=TwoWay}" VerticalAlignment="Center">
-                      <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                          <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
-                        </DataTemplate>
-                      </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <CheckBox Grid.Column="1" Content="全局" IsChecked="{Binding IsGlobal, Mode=TwoWay}" VerticalAlignment="Center" />
-                    <Button Grid.Column="2" Width="240" HorizontalAlignment="Left" VerticalAlignment="Center"
-                            Content="{Binding ShortcutText}" Click="OnCaptureShortcutClick"
-                            ToolTip.Tip="点击后直接按下组合键即可设置；Esc 取消捕获" />
-                    <Button Grid.Column="3" Content="删除" Click="OnRemoveShortcutClick" VerticalAlignment="Center" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <!-- 快捷键列表独立滚动并常显滚动条，避免列表底部被窗口裁掉；窄窗口自动换行 -->
+            <ScrollViewer MaxHeight="380" VerticalScrollBarVisibility="Visible"
+                          HorizontalScrollBarVisibility="Disabled" AllowAutoHide="False">
+              <ItemsControl x:Name="ShortcutList">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="4" Margin="0,3">
+                      <ComboBox Width="190" ItemsSource="{x:Static svc:ShortcutActionCatalog.All}"
+                                SelectedItem="{Binding ActionOption, Mode=TwoWay}" VerticalAlignment="Center">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate>
+                            <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                      <CheckBox Content="全局" IsChecked="{Binding IsGlobal, Mode=TwoWay}" VerticalAlignment="Center" />
+                      <Button MinWidth="150" MaxWidth="240" HorizontalAlignment="Left" VerticalAlignment="Center"
+                              Content="{Binding ShortcutText}" Click="OnCaptureShortcutClick"
+                              ToolTip.Tip="点击后直接按下组合键即可设置；Esc 取消捕获" />
+                      <Button Content="删除" Click="OnRemoveShortcutClick" VerticalAlignment="Center" />
+                    </WrapPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
             <TextBlock TextWrapping="Wrap" Opacity="0.7" Margin="0,8,0,0"
                        Text="说明：点击按钮后直接按下想要的组合键即可设置，Esc 取消捕获；组合键统一按 Ctrl、Alt、Shift、Win 的顺序显示，同一个功能绑定的组合在同作用域内不能重复。同一个功能可以通过「添加快捷键」绑定任意多条组合；「全局」勾选后由系统级键盘拦截触发，可覆盖其他程序注册的快捷键。「Ctrl+Alt+Del」「Win+L」等系统保留组合无法覆盖；以管理员身份运行时可覆盖以管理员身份运行的程序。文件操作类快捷键在输入框内不会触发。Linux / macOS 目前仅支持应用内快捷键。" />
           </StackPanel>
@@ -246,8 +252,14 @@
             <TextBlock Text="内置浏览器" FontWeight="Medium" />
             <TextBlock TextWrapping="Wrap" Opacity="0.72"
                        Text="以下选项是内置浏览器网页标签的默认行为；也可以在网页标签地址栏右侧的「显示模式」菜单里临时切换不显示图片、拦截广告与书签栏。" />
-            <CheckBox x:Name="BrowserReaderDefaultBox" Content="默认启用阅读模式（页面加载完成后自动进入阅读模式）"
-                      ToolTip.Tip="页面可提取正文时自动进入阅读模式；仍可在显示模式菜单中随时切回网页模式" />
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Text="默认显示模式" VerticalAlignment="Center" />
+              <ComboBox x:Name="BrowserDefaultModeBox" Width="240" SelectedIndex="1"
+                        ToolTip.Tip="设置新打开网页的默认显示模式；阅读模式仅在页面可提取正文时自动生效，仍可在显示模式菜单中随时切换">
+                <ComboBoxItem Content="网页模式" />
+                <ComboBoxItem Content="阅读模式（可提取正文时自动进入）" />
+              </ComboBox>
+            </StackPanel>
             <CheckBox x:Name="BrowserBlockImagesBox" Content="不显示图片（拦截图片请求并隐藏图片占位，默认开启）" />
             <CheckBox x:Name="BrowserBlockAdsBox" Content="不显示广告（拦截常见广告请求并隐藏广告容器，默认开启）" />
             <TextBlock TextWrapping="Wrap" Opacity="0.72"
@@ -338,7 +350,7 @@
                         ToolTip.Tip="普通截图保存后同时复制图片和文件；贴图截图与滚动长截图不受此开关影响" />
               <CheckBox Content="完成后自动打开产物文件夹标签" IsChecked="{Binding CaptureOpenFolderAfter, Mode=TwoWay}" />
               <CheckBox Content="截图后自动打开标注编辑器（默认关闭）" IsChecked="{Binding CaptureOpenEditorAfter, Mode=TwoWay}" />
-              <CheckBox Content="截图与录屏包含鼠标指针" IsChecked="{Binding CaptureIncludeCursor, Mode=TwoWay}" />
+              <CheckBox Content="截图与录屏包含鼠标指针（默认关闭）" IsChecked="{Binding CaptureIncludeCursor, Mode=TwoWay}" />
               <CheckBox Content="贴图窗口始终置顶" IsChecked="{Binding CapturePinTopmost, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="18" Margin="0,6,0,0">
@@ -432,7 +444,7 @@
             <TextBlock TextWrapping="Wrap" Opacity="0.7"
                        Text="说明：日志按日期分文件写入，默认保留最近 7 份；级别设为警告或错误后，调试与信息级记录不再写入。修改级别后点击「确定」生效。" />
           </StackPanel>
-        </Panel>
+        </StackPanel>
       </ScrollViewer>
     </Grid>
     <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="16,0,16,16">

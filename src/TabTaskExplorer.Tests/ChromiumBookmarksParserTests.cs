@@ -452,6 +452,29 @@ public class ChromiumBookmarksParserTests : IDisposable
         Assert.False(store.ContainsUrl("https://test.com"));
     }
 
+    [Fact]
+    public void RemoveFolder_RemovesDescendantsAndBookmarks()
+    {
+        var store = CreateStore();
+        var library = store.Load();
+        var root = new BrowserBookmarkFolder { Title = "Chrome 导入（2026-12-17）", Source = "Chrome" };
+        var child = new BrowserBookmarkFolder { Title = "子目录", ParentId = root.Id, Source = "Chrome" };
+        var keep = new BrowserBookmarkFolder { Title = "保留目录", Source = "Edge" };
+        library.Folders.Add(root);
+        library.Folders.Add(child);
+        library.Folders.Add(keep);
+        library.Bookmarks.Add(new BrowserBookmark { Title = "A", Url = "https://a.com/", FolderId = child.Id });
+        library.Bookmarks.Add(new BrowserBookmark { Title = "B", Url = "https://b.com/", FolderId = keep.Id });
+        store.Save(library);
+
+        Assert.True(store.RemoveFolder(root.Id));
+        Assert.False(store.RemoveFolder(root.Id));
+        Assert.Single(store.GetFolders());
+        Assert.Equal(keep.Id, store.GetFolders()[0].Id);
+        Assert.Single(store.GetBookmarks());
+        Assert.Equal("https://b.com/", store.GetBookmarks()[0].Url);
+    }
+
     // ---------- helper ----------
 
     private JsonBrowserBookmarkStore CreateStore()

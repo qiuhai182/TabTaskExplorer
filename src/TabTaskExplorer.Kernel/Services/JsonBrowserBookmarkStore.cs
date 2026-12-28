@@ -178,6 +178,43 @@ public sealed class JsonBrowserBookmarkStore : IBrowserBookmarkStore
     }
 
     /// <inheritdoc />
+    public bool RemoveFolder(string folderId)
+    {
+        if (string.IsNullOrEmpty(folderId))
+        {
+            return false;
+        }
+        lock (this.syncRoot)
+        {
+            BrowserBookmarkLibrary library = this.LoadCore();
+            if (!library.Folders.Any(item => string.Equals(item.Id, folderId, StringComparison.Ordinal)))
+            {
+                return false;
+            }
+            HashSet<string> removedIds = new HashSet<string>(StringComparer.Ordinal) { folderId };
+            bool expanded = true;
+            while (expanded)
+            {
+                expanded = false;
+                foreach (BrowserBookmarkFolder folder in library.Folders)
+                {
+                    if (!string.IsNullOrEmpty(folder.ParentId) && removedIds.Contains(folder.ParentId) && removedIds.Add(folder.Id))
+                    {
+                        expanded = true;
+                    }
+                }
+            }
+            library.Folders.RemoveAll(item => removedIds.Contains(item.Id));
+            library.Bookmarks.RemoveAll(item => removedIds.Contains(item.FolderId));
+            library.ImportBatches.RemoveAll(item => removedIds.Contains(item.FolderId));
+            // ImportedKeys 保留去重历史：已删除的导入书签再次导入时不会自动恢复
+            this.SaveCore(library);
+            this.RaiseChanged();
+            return true;
+        }
+    }
+
+    /// <inheritdoc />
     public BrowserImportResult ImportParsed(string source, string profileName, string profileId,
         IReadOnlyList<BrowserBookmarkFolder> folders, IReadOnlyList<BrowserBookmark> bookmarks, bool usedBackup)
     {

@@ -1,6 +1,7 @@
 ﻿<Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:styling="using:FluentAvalonia.Styling"
+             xmlns:svc="using:TabTaskExplorer.App.Services"
              x:Class="TabTaskExplorer.App.App"
              RequestedThemeVariant="Dark">
 
@@ -95,6 +96,11 @@
     <FluentTheme />
     <styling:FluentAvaloniaTheme />
 
+    <!-- 所有 ComboBox：未展开时禁止鼠标滚轮改动当前选中项；展开后仍可滚轮滚动列表 -->
+    <Style Selector="ComboBox">
+      <Setter Property="svc:ComboBoxWheelGate.Enabled" Value="True" />
+    </Style>
+
     <!-- ======== TabX 风格交互：悬停 / 选中随主题字典切换 ======== -->
     <!-- 右键菜单统一跟随应用深 / 浅主题：不再使用系统原生菜单，背景、文字、边框、悬停与分隔线全部走主题字典 -->
     <Style Selector="ContextMenu">
@@ -183,9 +189,27 @@
     <Style Selector="Button.nav">
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <!-- 清除 FluentTheme 自带的 BrushTransition：悬停底色即时切换，避免鼠标快速划过时多项底色淡出叠成一片 -->
+      <Setter Property="Transitions">
+        <Transitions />
+      </Setter>
+    </Style>
+    <!-- 工具栏文字与禁用态：FluentTheme 默认把禁用按钮内容整体降透明度，导致深色主题下文字发黑看不清；
+         这里取消内容整体变暗，改用主题对比度明确的禁用文字色，并保留图标变淡与不可点击的禁用语义 -->
+    <Style Selector="Button.nav.tool TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource ToolbarTextBrush}"/>
+    </Style>
+    <Style Selector="Button.nav.tool:disabled TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource ToolbarDisabledTextBrush}"/>
+    </Style>
+    <Style Selector="Button.nav.tool:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Opacity" Value="1"/>
     </Style>
     <Style Selector="Button.nav /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Transitions">
+        <Transitions />
+      </Setter>
     </Style>
     <Style Selector="Button.nav:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource RowHoverBrush}"/>
@@ -200,6 +224,16 @@
 
     <!-- ======== 导航列表与设置分页：只允许鼠标当前位置项高亮 ========
          选中项不再常驻底色（否则鼠标移到新项时会出现旧项与新项同时高亮），改用文字强调色标示当前位置 -->
+    <Style Selector="ListBox.navlist ListBoxItem">
+      <Setter Property="Transitions">
+        <Transitions />
+      </Setter>
+    </Style>
+    <Style Selector="ListBox.navlist ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Transitions">
+        <Transitions />
+      </Setter>
+    </Style>
     <Style Selector="ListBox.navlist ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent"/>
     </Style>

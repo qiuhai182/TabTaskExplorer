@@ -32,6 +32,9 @@ public interface IBrowserBookmarkStore
     /// <summary>按 URL 删除书签（用于地址栏星标取消收藏）。</summary>
     bool RemoveBookmarkByUrl(string url);
 
+    /// <summary>按标识删除文件夹及其全部子文件夹与书签（用于从书签栏移除导入的目录）。</summary>
+    bool RemoveFolder(string folderId);
+
     /// <summary>
     /// 合并导入的文件夹与书签：在程序书签库中建立来源根文件夹，保留层级并去重；
     /// 重复导入同一文件时跳过已有项，用户已删除的项不会被自动恢复。

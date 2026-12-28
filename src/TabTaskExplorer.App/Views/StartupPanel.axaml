@@ -1,21 +1,16 @@
 ﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:svc="using:TabTaskExplorer.App.Services"
+             xmlns:views="using:TabTaskExplorer.App.Views"
              x:Class="TabTaskExplorer.App.Views.StartupPanel">
 
-  <Grid RowDefinitions="Auto,Auto,3*,Auto,2*,Auto" Margin="8,4,8,4">
+  <Grid RowDefinitions="Auto,Auto,2*,Auto,3*,Auto" Margin="8,4,8,4">
 
-    <!-- 操作行：系统启动项启停 + 自定义启动项维护 -->
-    <StackPanel Orientation="Horizontal" Spacing="8">
+    <!-- 操作行：系统启动项启停 -->
+    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
       <Button Content="刷新" Click="OnRefreshClick" ToolTip.Tip="重新读取注册表、启动文件夹、服务等系统启动项" />
       <Button Content="启用 / 禁用选中项" Click="OnToggleSystemClick" />
-      <Border Width="1" Background="{DynamicResource SeparatorBrush}" Margin="4,2" />
-      <Button Content="新建自定义项" Click="OnNewCustomClick" />
-      <Button Content="保存" Click="OnSaveCustomClick" ToolTip.Tip="保存右侧表单中的自定义启动项" />
-      <Button Content="删除" Click="OnDeleteCustomClick" />
-      <Button Content="立即运行" Click="OnRunCustomClick" ToolTip.Tip="忽略开机判断，立即拉起选中的自定义启动项" />
-      <Button Content="启用 / 禁用自定义项" Click="OnToggleCustomClick" />
-    </StackPanel>
+    </WrapPanel>
 
     <!-- 数量摘要与平台说明 -->
     <StackPanel Grid.Row="1" Spacing="2" Margin="0,6,0,0">
@@ -106,12 +101,20 @@
                  Text="提示：启动影响来自最近的系统诊断事件，仅作保守关联；无记录或无权读取不代表耗时为 0。注册表、启动文件夹与计划任务条目由本程序备份后禁用，可随时恢复；系统服务与系统级计划任务的启停需要以管理员身份运行本程序。" />
     </Grid>
 
-    <!-- 自定义启动项标题 -->
-    <TextBlock Grid.Row="3" Text="自定义启动项（程序 / 快捷方式 / 脚本 / 网页链接）"
-               FontWeight="Medium" Margin="0,10,0,0" />
+    <!-- 自定义启动项标题与维护按钮：自动换行，避免窄窗口下按钮（尤其保存）被挤出视野 -->
+    <Grid Grid.Row="3" Margin="0,10,0,0" ColumnDefinitions="*,Auto">
+      <TextBlock Grid.Column="0" Text="自定义启动项（程序 / 快捷方式 / 脚本 / 网页链接）"
+                 FontWeight="Medium" VerticalAlignment="Center" TextWrapping="Wrap" />
+      <WrapPanel Grid.Column="1" Orientation="Horizontal" ItemSpacing="6" LineSpacing="4">
+        <Button Content="新建自定义项" Click="OnNewCustomClick" />
+        <Button Content="删除" Click="OnDeleteCustomClick" />
+        <Button Content="立即运行" Click="OnRunCustomClick" ToolTip.Tip="忽略开机判断，立即拉起选中的自定义启动项" />
+        <Button Content="启用 / 禁用自定义项" Click="OnToggleCustomClick" />
+      </WrapPanel>
+    </Grid>
 
-    <!-- 自定义启动项：左侧列表 + 右侧编辑表单 -->
-    <Grid Grid.Row="4" ColumnDefinitions="*,8,380" Margin="0,6,0,0">
+    <!-- 自定义启动项：左侧列表 + 右侧编辑表单（表单固定底部保存按钮，字段两列整齐排布） -->
+    <Grid Grid.Row="4" ColumnDefinitions="*,8,420" Margin="0,6,0,0">
       <Border Grid.Column="0" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="4">
         <Panel>
           <ListBox x:Name="CustomList" ItemsSource="{Binding CustomItems}"
@@ -127,6 +130,8 @@
               <DataTemplate>
                 <StackPanel Spacing="1">
                   <StackPanel Orientation="Horizontal" Spacing="8">
+                    <views:VectorIcon Kind="{Binding IconKind}" Width="14" Height="14" Thickness="1.5"
+                                      VerticalAlignment="Center" IconBrush="{DynamicResource AccentGlyphBrush}" />
                     <TextBlock Text="{Binding Name}" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding KindText}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
                     <TextBlock Text="{Binding StateText}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
@@ -143,45 +148,71 @@
           </ListBox>
           <TextBlock IsVisible="{Binding HasNoCustomItems}" Margin="8" TextWrapping="Wrap"
                      Foreground="{DynamicResource TextMutedBrush}"
-                     Text="暂无自定义启动项。在右侧填写名称、类型与启动目标后点「保存」，即可加入本次开机自动拉起清单。" />
+                     Text="暂无自定义启动项。在右侧填写「启动目标」后会自动解析名称、类型、参数、工作目录与图标，点「保存」即可加入本次开机自动拉起清单。" />
         </Panel>
       </Border>
 
-      <Border Grid.Column="2" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10">
-        <ScrollViewer>
-          <StackPanel Spacing="4">
-            <TextBlock Text="自定义启动项编辑" FontWeight="Medium" Margin="0,0,0,4" />
-
-            <TextBlock Text="名称" FontSize="12" />
-            <TextBox Text="{Binding EditName, Mode=TwoWay}" Watermark="例如 开局启动浏览器" />
-
-            <TextBlock Text="类型" FontSize="12" Margin="0,4,0,0" />
-            <ComboBox SelectedIndex="{Binding EditKindIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
-              <ComboBoxItem Content="程序" />
-              <ComboBoxItem Content="快捷方式" />
-              <ComboBoxItem Content="脚本" />
-              <ComboBoxItem Content="网页链接" />
-            </ComboBox>
-
-            <TextBlock Text="启动目标" FontSize="12" Margin="0,4,0,0" />
-            <Grid ColumnDefinitions="*,6,Auto">
-              <TextBox Grid.Column="0" Text="{Binding EditTarget, Mode=TwoWay}"
-                       Watermark="程序路径 / 快捷方式 / 脚本 / https://..." />
-              <Button Grid.Column="2" Content="浏览" Click="OnBrowseTargetClick" />
-            </Grid>
-
-            <TextBlock Text="启动参数（可选）" FontSize="12" Margin="0,4,0,0" />
-            <TextBox Text="{Binding EditArguments, Mode=TwoWay}" Watermark="例如 --minimized" />
-
-            <TextBlock Text="延迟秒数（0-600，0 表示立即）" FontSize="12" Margin="0,4,0,0" />
-            <TextBox Text="{Binding EditDelaySeconds, Mode=TwoWay}" Watermark="0" />
-
-            <CheckBox Content="启用该自定义启动项" IsChecked="{Binding EditEnabled, Mode=TwoWay}" Margin="0,6,0,0" />
-
-            <TextBlock Text="脚本写法提示：Windows 可直接选 .bat / .cmd / .ps1；Linux / macOS 可选 .sh；脚本解释器缺失时会在状态栏给出失败原因。"
-                       TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,6,0,0" />
+      <Border Grid.Column="2" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="12">
+        <DockPanel LastChildFill="True">
+          <!-- 显眼的保存按钮固定在表单底部，不随字段滚动消失 -->
+          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right"
+                      Spacing="8" Margin="0,10,0,0">
+            <TextBlock Text="填写启动目标后自动补齐其余字段" VerticalAlignment="Center" FontSize="11"
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" />
+            <Button Content="保存" Click="OnSaveCustomClick" MinWidth="96" FontWeight="Medium"
+                    Background="{DynamicResource AccentGlyphBrush}"
+                    Foreground="{DynamicResource OnAccentBrush}"
+                    ToolTip.Tip="保存当前表单中的自定义启动项" />
           </StackPanel>
-        </ScrollViewer>
+
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="6">
+              <TextBlock Text="自定义启动项编辑" FontWeight="Medium" Margin="0,0,0,2" />
+
+              <Grid ColumnDefinitions="*,8,*">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <TextBlock Text="名称" FontSize="12" />
+                  <TextBox Text="{Binding EditName, Mode=TwoWay}" Watermark="留空时按启动目标自动命名" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="2">
+                  <TextBlock Text="类型" FontSize="12" />
+                  <ComboBox SelectedIndex="{Binding EditKindIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                    <ComboBoxItem Content="程序" />
+                    <ComboBoxItem Content="快捷方式" />
+                    <ComboBoxItem Content="脚本" />
+                    <ComboBoxItem Content="网页链接" />
+                  </ComboBox>
+                </StackPanel>
+              </Grid>
+
+              <TextBlock Text="启动目标" FontSize="12" Margin="0,4,0,0" />
+              <Grid ColumnDefinitions="*,6,Auto">
+                <TextBox Grid.Column="0" Text="{Binding EditTarget, Mode=TwoWay}"
+                         Watermark="程序路径 / 快捷方式 / 脚本 / https://..." />
+                <Button Grid.Column="2" Content="浏览" Click="OnBrowseTargetClick" />
+              </Grid>
+              <TextBlock Text="{Binding EditDerivedInfo}" TextWrapping="Wrap" FontSize="11"
+                         Foreground="{DynamicResource AccentGlyphBrush}"
+                         ToolTip.Tip="按启动目标推导，工作目录在拉起时自动设为目标所在目录；图标按类型展示在列表中" />
+
+              <Grid ColumnDefinitions="*,8,120" Margin="0,4,0,0">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <TextBlock Text="启动参数（可选）" FontSize="12" />
+                  <TextBox Text="{Binding EditArguments, Mode=TwoWay}" Watermark="例如 --minimized" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="2">
+                  <TextBlock Text="延迟秒数" FontSize="12" />
+                  <TextBox Text="{Binding EditDelaySeconds, Mode=TwoWay}" Watermark="0" />
+                </StackPanel>
+              </Grid>
+
+              <CheckBox Content="启用该自定义启动项" IsChecked="{Binding EditEnabled, Mode=TwoWay}" Margin="0,6,0,0" />
+
+              <TextBlock Text="脚本写法提示：Windows 可直接选 .bat / .cmd / .ps1；Linux / macOS 可选 .sh；脚本解释器缺失时会在状态栏给出失败原因。"
+                         TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,4,0,0" />
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
       </Border>
     </Grid>
 

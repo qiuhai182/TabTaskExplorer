@@ -112,9 +112,16 @@ public class MediaTabViewModel : INotifyPropertyChanged, ITabView, IDisposable
         {
             this.currentPath = value;
             this.RaisePropertyChanged(nameof(CurrentPath));
+            this.RaisePropertyChanged(nameof(CurrentDirectory));
             this.RaisePropertyChanged(nameof(CurrentFileName));
             this.RaisePropertyChanged(nameof(CurrentTypeText));
         }
+    }
+
+    /// <summary>当前媒体文件所在目录（播放列表所在目录，供主窗口地址栏与播放列表共用）。</summary>
+    public string CurrentDirectory
+    {
+        get { return string.IsNullOrEmpty(this.currentPath) ? string.Empty : (Path.GetDirectoryName(this.currentPath) ?? string.Empty); }
     }
 
     /// <summary>当前文件名。</summary>
@@ -505,7 +512,7 @@ public class MediaTabViewModel : INotifyPropertyChanged, ITabView, IDisposable
     /// <summary>重新扫描播放列表（切换范围 / 排序或目录变化时调用）。</summary>
     public async Task ReloadPlaylistAsync()
     {
-        string directory = Path.GetDirectoryName(this.currentPath) ?? string.Empty;
+        string directory = this.CurrentDirectory;
         MediaPlaylistScope scope = string.Equals(this.settings.MediaPlaylistScope, "AllMedia", StringComparison.OrdinalIgnoreCase)
             ? MediaPlaylistScope.AllMedia
             : MediaPlaylistScope.SameKind;

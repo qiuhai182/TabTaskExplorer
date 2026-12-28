@@ -100,7 +100,20 @@ public class ThumbnailView : Panel
     {
         double width = double.IsNaN(this.Width) || this.Width <= 0 ? 16.0 : this.Width;
         double height = double.IsNaN(this.Height) || this.Height <= 0 ? 16.0 : this.Height;
-        Size size = new Size(width, height);
+        double maxSide = Math.Max(width, height);
+        Size size = new Size(maxSide, maxSide);
+        // 按缩略图真实宽高比收紧控件占位：图片按原比例填满格子，不留大块空白，也不裁切
+        if (this.currentBitmap != null)
+        {
+            PixelSize pixelSize = this.currentBitmap.PixelSize;
+            if (pixelSize.Width > 0 && pixelSize.Height > 0)
+            {
+                double ratio = (double)pixelSize.Width / pixelSize.Height;
+                size = ratio >= 1.0
+                    ? new Size(maxSide, maxSide / ratio)
+                    : new Size(maxSide * ratio, maxSide);
+            }
+        }
         this.image.Measure(size);
         this.icon.Measure(size);
         return size;
@@ -117,8 +130,9 @@ public class ThumbnailView : Panel
 
     private void CheckSize()
     {
-        double width = this.Bounds.Width > 0 ? this.Bounds.Width : this.Width;
-        double height = this.Bounds.Height > 0 ? this.Bounds.Height : this.Height;
+        // 以 Width/Height 名义尺寸为准：位图按宽高比收紧 Bounds 后，侧长不应随之变小而降级到低清档
+        double width = double.IsNaN(this.Width) || this.Width <= 0 ? this.Bounds.Width : this.Width;
+        double height = double.IsNaN(this.Height) || this.Height <= 0 ? this.Bounds.Height : this.Height;
         double side = Math.Max(width, height);
         if (side <= 0)
         {
@@ -149,12 +163,19 @@ public class ThumbnailView : Panel
         double side = this.measuredSize;
         if (side <= 0)
         {
+            side = Math.Max(
+                double.IsNaN(this.Width) || this.Width <= 0 ? 0.0 : this.Width,
+                double.IsNaN(this.Height) || this.Height <= 0 ? 0.0 : this.Height);
+        }
+        if (side <= 0)
+        {
             side = this.Bounds.Width > 0 ? this.Bounds.Width : 96.0;
         }
         int tier = ThumbnailService.ResolveTier(side);
         this.requestedTier = tier;
         if (string.Equals(this.currentPath, row.FullPath, StringComparison.Ordinal) && this.currentBitmap != null)
         {
+            this.InvalidateMeasure();
             return;
         }
         string? cached;
@@ -163,7 +184,10 @@ public class ThumbnailView : Panel
             this.ApplyCached(row.FullPath, cached);
             return;
         }
-        this.ShowIcon();
+        if (this.currentBitmap == null)
+        {
+            this.ShowIcon();
+        }
         this.currentPath = row.FullPath;
         CancellationTokenSource source = new CancellationTokenSource();
         this.loadCancellation = source;
@@ -206,6 +230,7 @@ public class ThumbnailView : Panel
             this.currentPath = path;
             this.image.IsVisible = true;
             this.icon.IsVisible = false;
+            this.InvalidateMeasure();
         }
         catch (Exception error)
         {
@@ -222,6 +247,7 @@ public class ThumbnailView : Panel
         this.currentBitmap = null;
         this.currentPath = string.Empty;
         this.icon.IsVisible = true;
+        this.InvalidateMeasure();
     }
 
     private void Release()

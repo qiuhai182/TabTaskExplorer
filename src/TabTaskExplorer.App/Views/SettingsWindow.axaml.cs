@@ -784,7 +784,7 @@ public partial class SettingsWindow : Window
             settings.Browser = new BrowserPreferences();
         }
         BrowserPreferences browser = settings.Browser;
-        this.BrowserReaderDefaultBox.IsChecked = browser.ReaderModeByDefault;
+        this.BrowserDefaultModeBox.SelectedIndex = browser.ReaderModeByDefault ? 1 : 0;
         this.BrowserBlockImagesBox.IsChecked = browser.BlockImages;
         this.BrowserBlockAdsBox.IsChecked = browser.BlockAds;
         this.BrowserSearchEngineBox.Text = browser.SearchEngineUrl;
@@ -805,7 +805,7 @@ public partial class SettingsWindow : Window
             settings.Browser = new BrowserPreferences();
         }
         BrowserPreferences browser = settings.Browser;
-        browser.ReaderModeByDefault = this.BrowserReaderDefaultBox.IsChecked == true;
+        browser.ReaderModeByDefault = this.BrowserDefaultModeBox.SelectedIndex == 1;
         browser.BlockImages = this.BrowserBlockImagesBox.IsChecked == true;
         browser.BlockAds = this.BrowserBlockAdsBox.IsChecked == true;
         browser.SearchEngineUrl = this.BrowserSearchEngineBox.Text ?? string.Empty;
@@ -824,7 +824,8 @@ public partial class SettingsWindow : Window
         {
             browser.ReaderFontScale = scale;
         }
-        UiLogger.Log("配置更改", "内置浏览器设置：默认阅读模式=" + browser.ReaderModeByDefault
+        UiLogger.Log("配置更改", "内置浏览器设置：默认显示模式=" + (browser.ReaderModeByDefault ? "阅读模式" : "网页模式")
+            + " 默认阅读模式=" + browser.ReaderModeByDefault
             + " 不显示图片=" + browser.BlockImages
             + " 拦截广告=" + browser.BlockAds
             + " 搜索模板=" + browser.SearchEngineUrl

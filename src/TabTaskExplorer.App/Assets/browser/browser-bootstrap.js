@@ -417,6 +417,75 @@
   window.__tteAdblock = { apply: applyAdblock };
   window.__tteBridge = { send: send };
 
+  // 链接点击行为与主流浏览器一致：
+  // 左键点击 <a href> 在新标签打开并切换过去；中键点击在新标签后台打开、当前页不动。
+  // 只处理顶层文档；普通页面内部导航（站点自带路由已 preventDefault、页内 #锚点、
+  // 带修饰键的点击、download 链接、非 http/https 协议）均交还页面默认行为。
+  function resolveLinkUrl(event) {
+    if (!event || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+      return '';
+    }
+    var node = event.target;
+    if (node && (node.nodeType === 3 || node.nodeType === 8)) {
+      node = node.parentElement;
+    }
+    if (!node || typeof node.closest !== 'function') {
+      return '';
+    }
+    var anchor = node.closest('a[href]');
+    if (!anchor || anchor.hasAttribute('download')) {
+      return '';
+    }
+    try {
+      var url = new URL(anchor.href, location.href);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        return '';
+      }
+      // 同页 #锚点跳转属于页面内部导航，不弹新标签
+      var currentBase = location.href.split('#')[0];
+      var targetBase = url.href.split('#')[0];
+      if (url.hash && targetBase === currentBase) {
+        return '';
+      }
+      return url.href;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  if (window.top === window) {
+    // 中键：mousedown 捕获阶段直接处理，阻止自动滚动与随后的 auxclick / NewWindowRequested 重复弹窗
+    window.addEventListener('mousedown', function (event) {
+      if (event.button !== 1) {
+        return;
+      }
+      var url = resolveLinkUrl(event);
+      if (!url) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      send('openLink', { url: url, background: true });
+    }, true);
+    window.addEventListener('auxclick', function (event) {
+      if (event.button === 1 && resolveLinkUrl(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }, true);
+    window.addEventListener('click', function (event) {
+      if (event.button !== 0 || event.defaultPrevented) {
+        return;
+      }
+      var url = resolveLinkUrl(event);
+      if (!url) {
+        return;
+      }
+      event.preventDefault();
+      send('openLink', { url: url, background: false });
+    }, false);
+  }
+
   function onDocumentReady() {
     var hadCover = state.coverPending;
     state.readyPhase = true;

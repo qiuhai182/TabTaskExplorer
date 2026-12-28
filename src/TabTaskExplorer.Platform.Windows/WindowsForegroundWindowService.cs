@@ -16,10 +16,25 @@ public class WindowsForegroundWindowService : IForegroundWindowService
     [DllImport("user32.dll")]
     private static extern bool IsWindow(IntPtr windowHandle);
 
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr windowHandle, out uint processId);
+
     /// <inheritdoc />
     public IntPtr CaptureForegroundWindow()
     {
         return GetForegroundWindow();
+    }
+
+    /// <inheritdoc />
+    public bool IsOwnProcessWindow(IntPtr windowHandle)
+    {
+        if (windowHandle == IntPtr.Zero)
+        {
+            return false;
+        }
+        uint processId = 0;
+        GetWindowThreadProcessId(windowHandle, out processId);
+        return processId == (uint)Environment.ProcessId;
     }
 
     /// <inheritdoc />

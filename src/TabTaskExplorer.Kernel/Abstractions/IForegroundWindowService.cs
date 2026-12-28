@@ -10,6 +10,9 @@ public interface IForegroundWindowService
     /// <summary>记录当前前台窗口句柄；不支持时返回零。</summary>
     IntPtr CaptureForegroundWindow();
 
+    /// <summary>判断窗口是否属于本程序进程（用于允许截取本程序自己的界面）。</summary>
+    bool IsOwnProcessWindow(IntPtr windowHandle);
+
     /// <summary>把指定窗口恢复到前台；失败或句柄无效时返回 false。</summary>
     bool RestoreForegroundWindow(IntPtr windowHandle);
 }
@@ -21,6 +24,12 @@ public class NullForegroundWindowService : IForegroundWindowService
     public IntPtr CaptureForegroundWindow()
     {
         return IntPtr.Zero;
+    }
+
+    /// <inheritdoc />
+    public bool IsOwnProcessWindow(IntPtr windowHandle)
+    {
+        return false;
     }
 
     /// <inheritdoc />

@@ -2,108 +2,185 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="using:TabTaskExplorer.App.Views"
              x:Class="TabTaskExplorer.App.Views.CapturePanel">
+  <UserControl.Resources>
+    <ContextMenu x:Key="HistoryItemContextMenu">
+      <MenuItem Header="打开" Click="OnHistoryOpenClick" />
+      <MenuItem Header="标注此图" Click="OnHistoryEditClick" />
+      <MenuItem Header="贴到屏幕" Click="OnHistoryPinClick" />
+      <MenuItem Header="打开产物文件夹" Click="OnHistoryOpenFolderClick" />
+      <MenuItem Header="复制到剪贴板（图片+文件）" Click="OnHistoryCopyImageClick" />
+      <MenuItem Header="复制完整路径" Click="OnHistoryCopyPathClick" />
+      <MenuItem Header="删除" Click="OnHistoryDeleteClick" />
+    </ContextMenu>
+
+    <!-- 详细信息：图标 + 名称/类型 + 时间 + 大小 -->
+    <DataTemplate x:Key="HistoryDetailsTemplate">
+      <Border Background="Transparent" ToolTip.Tip="{Binding FullPath}"
+              ContextMenu="{StaticResource HistoryItemContextMenu}">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="2,3">
+          <views:FileTypeIcon Grid.Column="0" Width="20" Height="20"
+                             Category="{Binding IconCategory}" AccentColor="{Binding IconColor}"
+                             VerticalAlignment="Center" Margin="0,0,8,0" />
+          <StackPanel Grid.Column="1" Spacing="1">
+            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding TypeText}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+          </StackPanel>
+          <TextBlock Grid.Column="2" Text="{Binding TimeText}" VerticalAlignment="Center"
+                     Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="12,0" />
+          <TextBlock Grid.Column="3" Text="{Binding SizeText}" VerticalAlignment="Center"
+                     HorizontalAlignment="Right" MinWidth="80" TextAlignment="Right" FontSize="11" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+
+    <!-- 列表：单行紧凑显示 -->
+    <DataTemplate x:Key="HistoryListTemplate">
+      <Border Background="Transparent" ToolTip.Tip="{Binding FullPath}"
+              ContextMenu="{StaticResource HistoryItemContextMenu}">
+        <StackPanel Orientation="Horizontal" Spacing="8" Margin="2,2">
+          <views:FileTypeIcon Width="18" Height="18" Category="{Binding IconCategory}"
+                             AccentColor="{Binding IconColor}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding SizeText}" VerticalAlignment="Center"
+                     Foreground="{DynamicResource TextMutedBrush}" FontSize="11" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+
+    <!-- 平铺 / 大图标：大图标居上，名称与类型在下 -->
+    <DataTemplate x:Key="HistoryTileTemplate">
+      <Border Background="Transparent" ToolTip.Tip="{Binding FullPath}"
+              ContextMenu="{StaticResource HistoryItemContextMenu}" Padding="8,6">
+        <StackPanel Spacing="4" HorizontalAlignment="Center">
+          <views:FileTypeIcon Width="48" Height="48" Category="{Binding IconCategory}"
+                             AccentColor="{Binding IconColor}" HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     MaxWidth="160" TextAlignment="Center" />
+          <TextBlock Text="{Binding TypeText}" HorizontalAlignment="Center" FontSize="11"
+                     Foreground="{DynamicResource TextMutedBrush}" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+
   <Grid RowDefinitions="Auto,*,Auto" Margin="12">
 
-    <!-- 顶部操作区：截图与录屏 -->
+    <!-- 顶部操作区：按「截图 / 截图选项 / 录屏」分区成卡片，按钮与选项均使用 WrapPanel 自适应换行 -->
     <StackPanel Grid.Row="0" Spacing="10">
-      <TextBlock Text="截图" FontWeight="Medium" FontSize="16" />
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <Button Content="全屏截图" Click="OnCaptureFullClick" IsEnabled="{Binding CanCaptureFullScreen}"
-                ToolTip.Tip="截取全部屏幕（多显示器合并为一整张图片）" />
-        <Button Content="主屏截图" Click="OnCapturePrimaryClick" IsEnabled="{Binding CanCapturePrimaryScreen}"
-                ToolTip.Tip="只截取主显示器" />
-        <Button Content="区域截图" Click="OnCaptureRegionClick" IsEnabled="{Binding CanCaptureRegion}"
-                ToolTip.Tip="移动鼠标预选窗口 / 子视图后单击截图，也可拖动自由框选" />
-        <Button Content="贴图截图" Click="OnCapturePinClick" IsEnabled="{Binding CanCaptureRegion}"
-                ToolTip.Tip="选区后先按产物规则保存，再用同一份文件生成可拖动的贴图窗口（默认保存；可在下方关闭落盘）" />
-        <Button Content="滚动长截图" Click="OnCaptureScrollClick" IsEnabled="{Binding CanCaptureScroll}"
-                ToolTip.Tip="选区后在该区域内滚动目标内容（不发送滚轮消息），自动采集并拼接成长图；停止滚动自动完成，右键或 Esc 取消" />
-        <Button Content="活动窗口" Click="OnCaptureWindowClick" IsEnabled="{Binding CanCaptureWindow}"
-                ToolTip.Tip="截取当前位于前台的窗口" />
-        <Button Content="上次区域" Click="OnCaptureLastRegionClick" IsEnabled="{Binding CanCaptureLastRegion}"
-                ToolTip.Tip="直接复用上一次框选的区域" />
-        <TextBlock Text="延迟" VerticalAlignment="Center" Margin="8,0,0,0" />
-        <ComboBox Width="112" SelectedIndex="{Binding DelayIndex, Mode=TwoWay}" VerticalAlignment="Center">
-          <ComboBoxItem Content="立即截图" />
-          <ComboBoxItem Content="3 秒后" />
-          <ComboBoxItem Content="5 秒后" />
-          <ComboBoxItem Content="10 秒后" />
-        </ComboBox>
-      </StackPanel>
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <Button Content="屏幕取色" Click="OnColorPickerClick"
-                ToolTip.Tip="冻结整屏画面，移动鼠标查看颜色，单击复制十六进制颜色" />
-        <Button Content="贴图（剪贴板）" Click="OnPinClipboardClick"
-                ToolTip.Tip="把系统剪贴板中的图片贴到屏幕最上层，可拖动、缩放与调整透明度" />
-        <TextBlock Text="截图保存后会自动打开标注编辑器，可绘制矩形、箭头、马赛克、文字并识别文字。"
-                   VerticalAlignment="Center" FontSize="11" Opacity="0.7" />
-      </StackPanel>
-      <StackPanel Orientation="Horizontal" Spacing="18">
-        <CheckBox Content="普通截图后复制到剪贴板（默认开启）"
-                  IsChecked="{Binding Settings.CaptureCopyToClipboard, Mode=TwoWay}"
-                  Click="OnCaptureOptionChanged"
-                  ToolTip.Tip="普通截图保存后同时复制图片和文件；关闭后仍可使用产物历史的「复制选中到剪贴板」或「复制最近一张」。贴图截图与滚动长截图不受此开关影响" />
-        <CheckBox Content="完成后自动打开产物文件夹" IsChecked="{Binding Settings.CaptureOpenFolderAfter, Mode=TwoWay}"
-                  Click="OnCaptureOptionChanged" />
-        <CheckBox Content="截图后自动打开标注编辑器（默认关闭）" IsChecked="{Binding Settings.CaptureOpenEditorAfter, Mode=TwoWay}"
-                  Click="OnCaptureOptionChanged"
-                  ToolTip.Tip="开启后截图完成会立即弹出编辑器窗口，可能盖住刚截取的内容；默认关闭，需要时在产物历史点「标注此图」" />
-        <CheckBox Content="截图时隐藏主窗口" IsChecked="{Binding Settings.CaptureHideMainWindow, Mode=TwoWay}"
-                  Click="OnCaptureOptionChanged"
-                  ToolTip.Tip="截图前临时隐藏本程序窗口，避免遮挡目标内容；截图后按原状态恢复且不激活" />
-        <CheckBox Content="贴图避开原截图区域" IsChecked="{Binding Settings.CapturePinAvoidSource, Mode=TwoWay}"
-                  Click="OnCaptureOptionChanged"
-                  ToolTip.Tip="贴图优先出现在选区右侧或下方，放不下才翻转；关闭后复用上次贴图位置" />
-        <CheckBox Content="截图完成后切到截图页并激活主窗口（默认开启）"
-                  IsChecked="{Binding Settings.CaptureActivateAfterCapture, Mode=TwoWay}"
-                  Click="OnCaptureOptionChanged"
-                  ToolTip.Tip="关闭后截图完成不激活主窗口，也不切换标签，仅保留系统托盘" />
-        <CheckBox Content="包含鼠标指针" IsChecked="{Binding Settings.CaptureIncludeCursor, Mode=TwoWay}"
-                  Click="OnCaptureOptionChanged" />
-      </StackPanel>
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <TextBlock Text="截图采集后端" VerticalAlignment="Center" />
-        <ComboBox Width="190" SelectedIndex="{Binding Settings.CaptureBackendIndex, Mode=TwoWay}"
-                  SelectionChanged="OnCaptureBackendChanged"
-                  ToolTip.Tip="自动：优先 Windows Graphics Capture（可截取被遮挡窗口、兼容硬件加速画面），失败逐次回退 GDI；强制项用于对照与排查问题">
-          <ComboBoxItem Content="自动（推荐）" />
-          <ComboBoxItem Content="强制 WGC" />
-          <ComboBoxItem Content="强制 GDI" />
-        </ComboBox>
-        <TextBlock Text="每次截图都会在日志记录实际使用的后端与回退原因" VerticalAlignment="Center"
-                   FontSize="11" Opacity="0.7" />
-      </StackPanel>
-      <StackPanel Orientation="Horizontal" Spacing="18">
-        <CheckBox Content="贴图截图保存产物（默认开启，关闭后只贴图不落盘）"
-                  IsChecked="{Binding Settings.CapturePinShotSaveFile, Mode=TwoWay}"
-                  Click="OnCaptureOptionChanged"
-                  ToolTip.Tip="开启：选区后先保存到产物历史，再用同一份文件生成贴图；关闭：仅在内存中贴图，不产生文件" />
-      </StackPanel>
+      <!-- 分区 1：截图动作与辅助工具 -->
+      <Border Padding="12" CornerRadius="6" Background="{DynamicResource SurfaceRaisedBrush}"
+              BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1">
+        <StackPanel Spacing="10">
+          <TextBlock Text="截图" FontWeight="Medium" FontSize="15" />
+          <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+            <Button Content="全屏截图" Click="OnCaptureFullClick" IsEnabled="{Binding CanCaptureFullScreen}"
+                    ToolTip.Tip="截取全部屏幕（多显示器合并为一整张图片）" />
+            <Button Content="主屏截图" Click="OnCapturePrimaryClick" IsEnabled="{Binding CanCapturePrimaryScreen}"
+                    ToolTip.Tip="只截取主显示器" />
+            <Button Content="区域截图" Click="OnCaptureRegionClick" IsEnabled="{Binding CanCaptureRegion}"
+                    ToolTip.Tip="移动鼠标预选窗口 / 子视图后单击截图，也可拖动自由框选" />
+            <Button Content="贴图截图" Click="OnCapturePinClick" IsEnabled="{Binding CanCaptureRegion}"
+                    ToolTip.Tip="选区后先按产物规则保存，再用同一份文件生成可拖动的贴图窗口（默认保存；可在截图选项中关闭落盘）" />
+            <Button Content="滚动长截图" Click="OnCaptureScrollClick" IsEnabled="{Binding CanCaptureScroll}"
+                    ToolTip.Tip="选区后在该区域内滚动目标内容（不发送滚轮消息），自动采集并拼接成长图；停止滚动自动完成，右键或 Esc 取消" />
+            <Button Content="活动窗口" Click="OnCaptureWindowClick" IsEnabled="{Binding CanCaptureWindow}"
+                    ToolTip.Tip="截取当前位于前台的窗口" />
+            <Button Content="上次区域" Click="OnCaptureLastRegionClick" IsEnabled="{Binding CanCaptureLastRegion}"
+                    ToolTip.Tip="直接复用上一次框选的区域" />
+          </WrapPanel>
+          <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+            <TextBlock Text="延迟" VerticalAlignment="Center" />
+            <ComboBox Width="112" SelectedIndex="{Binding DelayIndex, Mode=TwoWay}" VerticalAlignment="Center">
+              <ComboBoxItem Content="立即截图" />
+              <ComboBoxItem Content="3 秒后" />
+              <ComboBoxItem Content="5 秒后" />
+              <ComboBoxItem Content="10 秒后" />
+            </ComboBox>
+            <Button Content="屏幕取色" Click="OnColorPickerClick"
+                    ToolTip.Tip="冻结整屏画面，移动鼠标查看颜色，单击复制十六进制颜色" />
+            <Button Content="贴图（剪贴板）" Click="OnPinClipboardClick"
+                    ToolTip.Tip="把系统剪贴板中的图片贴到屏幕最上层，可拖动、缩放与调整透明度" />
+          </WrapPanel>
+          <TextBlock Text="截图保存后会自动打开标注编辑器，可绘制矩形、箭头、马赛克、文字并识别文字。"
+                     VerticalAlignment="Center" FontSize="11" Opacity="0.7" />
+        </StackPanel>
+      </Border>
 
-      <Border Height="1" Background="{DynamicResource SeparatorBrush}" Margin="0,4" />
+      <!-- 分区 2：截图行为选项与采集后端 -->
+      <Border Padding="12" CornerRadius="6" Background="{DynamicResource SurfaceRaisedBrush}"
+              BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1">
+        <StackPanel Spacing="10">
+          <TextBlock Text="截图选项" FontWeight="Medium" FontSize="15" />
+          <WrapPanel Orientation="Horizontal" ItemSpacing="16" LineSpacing="8">
+            <CheckBox Content="普通截图后复制到剪贴板（默认开启）"
+                      IsChecked="{Binding Settings.CaptureCopyToClipboard, Mode=TwoWay}"
+                      Click="OnCaptureOptionChanged"
+                      ToolTip.Tip="普通截图保存后同时复制图片和文件；关闭后仍可使用产物历史的「复制选中到剪贴板」或「复制最近一张」。贴图截图与滚动长截图不受此开关影响" />
+            <CheckBox Content="完成后自动打开产物文件夹" IsChecked="{Binding Settings.CaptureOpenFolderAfter, Mode=TwoWay}"
+                      Click="OnCaptureOptionChanged" />
+            <CheckBox Content="截图后自动打开标注编辑器（默认关闭）" IsChecked="{Binding Settings.CaptureOpenEditorAfter, Mode=TwoWay}"
+                      Click="OnCaptureOptionChanged"
+                      ToolTip.Tip="开启后截图完成会立即弹出编辑器窗口，可能盖住刚截取的内容；默认关闭，需要时在产物历史点「标注此图」" />
+            <CheckBox Content="截图时隐藏主窗口" IsChecked="{Binding Settings.CaptureHideMainWindow, Mode=TwoWay}"
+                      Click="OnCaptureOptionChanged"
+                      ToolTip.Tip="截图前临时隐藏本程序窗口，避免遮挡目标内容；截图后按原状态恢复且不激活" />
+            <CheckBox Content="贴图避开原截图区域" IsChecked="{Binding Settings.CapturePinAvoidSource, Mode=TwoWay}"
+                      Click="OnCaptureOptionChanged"
+                      ToolTip.Tip="贴图优先出现在选区右侧或下方，放不下才翻转；关闭后复用上次贴图位置" />
+            <CheckBox Content="截图完成后切到截图页并激活主窗口（默认开启）"
+                      IsChecked="{Binding Settings.CaptureActivateAfterCapture, Mode=TwoWay}"
+                      Click="OnCaptureOptionChanged"
+                      ToolTip.Tip="关闭后截图完成不激活主窗口，也不切换标签，仅保留系统托盘" />
+            <CheckBox Content="包含鼠标指针（默认关闭）" IsChecked="{Binding Settings.CaptureIncludeCursor, Mode=TwoWay}"
+                      Click="OnCaptureOptionChanged" />
+            <CheckBox Content="贴图截图保存产物（默认开启，关闭后只贴图不落盘）"
+                      IsChecked="{Binding Settings.CapturePinShotSaveFile, Mode=TwoWay}"
+                      Click="OnCaptureOptionChanged"
+                      ToolTip.Tip="开启：选区后先保存到产物历史，再用同一份文件生成贴图；关闭：仅在内存中贴图，不产生文件" />
+          </WrapPanel>
+          <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+            <TextBlock Text="截图采集后端" VerticalAlignment="Center" />
+            <ComboBox Width="190" SelectedIndex="{Binding Settings.CaptureBackendIndex, Mode=TwoWay}"
+                      SelectionChanged="OnCaptureBackendChanged"
+                      ToolTip.Tip="自动：优先 Windows Graphics Capture（可截取被遮挡窗口、兼容硬件加速画面），失败逐次回退 GDI；强制项用于对照与排查问题">
+              <ComboBoxItem Content="自动（推荐）" />
+              <ComboBoxItem Content="强制 WGC" />
+              <ComboBoxItem Content="强制 GDI" />
+            </ComboBox>
+            <TextBlock Text="每次截图都会在日志记录实际使用的后端与回退原因" VerticalAlignment="Center"
+                       FontSize="11" Opacity="0.7" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
 
-      <TextBlock Text="录屏" FontWeight="Medium" FontSize="16" />
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <Button Content="{Binding RecordingButtonText}" Click="OnToggleRecordingClick" IsEnabled="{Binding CanRecord}"
-                MinWidth="108" />
-        <TextBlock Text="录制目标" VerticalAlignment="Center" Margin="8,0,0,0" />
-        <ComboBox Width="140" SelectedIndex="{Binding RecordingTargetIndex, Mode=TwoWay}" VerticalAlignment="Center"
-                  ToolTip.Tip="活动窗口：录制开始时位于最前面的窗口；从本程序点击时会录制本程序窗口，建议用全局快捷键在目标程序前台时开始">
-          <ComboBoxItem Content="全部屏幕" />
-          <ComboBoxItem Content="选择区域" />
-          <ComboBoxItem Content="活动窗口" />
-        </ComboBox>
-        <TextBlock Text="{Binding RecordingElapsedText}" VerticalAlignment="Center" FontFamily="Consolas"
-                   FontSize="15" Margin="10,0,0,0" />
-        <TextBlock Text="{Binding RecordingStatusText}" VerticalAlignment="Center"
-                   Foreground="{DynamicResource TextMutedBrush}" />
-      </StackPanel>
-      <TextBlock Text="{Binding EnvironmentText}" TextWrapping="Wrap" Opacity="0.72" FontSize="12" />
+      <!-- 分区 3：录屏控制与环境说明 -->
+      <Border Padding="12" CornerRadius="6" Background="{DynamicResource SurfaceRaisedBrush}"
+              BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1">
+        <StackPanel Spacing="10">
+          <TextBlock Text="录屏" FontWeight="Medium" FontSize="15" />
+          <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+            <Button Content="{Binding RecordingButtonText}" Click="OnToggleRecordingClick" IsEnabled="{Binding CanRecord}"
+                    MinWidth="108" />
+            <TextBlock Text="录制目标" VerticalAlignment="Center" />
+            <ComboBox Width="140" SelectedIndex="{Binding RecordingTargetIndex, Mode=TwoWay}" VerticalAlignment="Center"
+                      ToolTip.Tip="活动窗口：录制开始时位于最前面的窗口；从本程序点击时会录制本程序窗口，建议用全局快捷键在目标程序前台时开始">
+              <ComboBoxItem Content="全部屏幕" />
+              <ComboBoxItem Content="选择区域" />
+              <ComboBoxItem Content="活动窗口" />
+            </ComboBox>
+            <TextBlock Text="{Binding RecordingElapsedText}" VerticalAlignment="Center" FontFamily="Consolas"
+                       FontSize="15" />
+            <TextBlock Text="{Binding RecordingStatusText}" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextMutedBrush}" />
+          </WrapPanel>
+          <TextBlock Text="{Binding EnvironmentText}" TextWrapping="Wrap" Opacity="0.72" FontSize="12" />
+        </StackPanel>
+      </Border>
     </StackPanel>
 
     <!-- 产物历史：可多选（Ctrl / Shift），双击打开，右键复制路径 / 删除；
          条目可像普通文件一样拖出，拖拽源声明只读拷贝语义，源产物不会被移动、改名或删除 -->
-    <Grid Grid.Row="1" RowDefinitions="Auto,*" Margin="0,12,0,0">
+    <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" Margin="0,12,0,0">
       <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
         <TextBlock Grid.Column="0" Text="产物历史" FontWeight="Medium" VerticalAlignment="Center" />
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
@@ -116,38 +193,33 @@
         </StackPanel>
       </Grid>
       <ListBox Grid.Row="1" x:Name="HistoryList" ItemsSource="{Binding HistoryItems}"
-               SelectionMode="Multiple" DoubleTapped="OnHistoryDoubleTapped">
-        <ListBox.ItemTemplate>
-          <DataTemplate>
-            <Border Background="Transparent" ToolTip.Tip="{Binding FullPath}">
-              <Border.ContextMenu>
-                <ContextMenu>
-                  <MenuItem Header="打开" Click="OnHistoryOpenClick" />
-                  <MenuItem Header="标注此图" Click="OnHistoryEditClick" />
-                  <MenuItem Header="贴到屏幕" Click="OnHistoryPinClick" />
-                  <MenuItem Header="打开产物文件夹" Click="OnHistoryOpenFolderClick" />
-                  <MenuItem Header="复制到剪贴板（图片+文件）" Click="OnHistoryCopyImageClick" />
-                  <MenuItem Header="复制完整路径" Click="OnHistoryCopyPathClick" />
-                  <MenuItem Header="删除" Click="OnHistoryDeleteClick" />
-                </ContextMenu>
-              </Border.ContextMenu>
-              <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="2,3">
-                <views:FileTypeIcon Grid.Column="0" Width="16" Height="16"
-                                   Category="{Binding IconCategory}" AccentColor="{Binding IconColor}"
-                                   VerticalAlignment="Center" Margin="0,0,8,0" />
-                <StackPanel Grid.Column="1" Spacing="1">
-                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Text="{Binding TypeText}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
-                </StackPanel>
-                <TextBlock Grid.Column="2" Text="{Binding TimeText}" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="12,0" />
-                <TextBlock Grid.Column="3" Text="{Binding SizeText}" VerticalAlignment="Center"
-                           HorizontalAlignment="Right" MinWidth="80" TextAlignment="Right" FontSize="11" />
-              </Grid>
-            </Border>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
+               ItemTemplate="{StaticResource HistoryDetailsTemplate}"
+               SelectionMode="Multiple" DoubleTapped="OnHistoryDoubleTapped"
+               SelectionChanged="OnHistorySelectionChanged">
+        <ListBox.Styles>
+          <Style Selector="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+          </Style>
+        </ListBox.Styles>
       </ListBox>
+      <!-- 详细信息窗格：由顶部「显示详细信息窗格」按钮控制 -->
+      <Border Grid.Row="2" Margin="0,6,0,0" Padding="10,8" CornerRadius="6"
+              Background="{DynamicResource SurfaceRaisedBrush}"
+              BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1"
+              IsVisible="{Binding ShowInfoPane}">
+        <StackPanel Spacing="3" IsVisible="{Binding SelectedHistoryItem, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <TextBlock Text="{Binding SelectedHistoryItem.Name}" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding SelectedHistoryItem.FullPath}" FontSize="11" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextMutedBrush}" />
+          <TextBlock FontSize="11" Foreground="{DynamicResource TextMutedBrush}">
+            <Run Text="{Binding SelectedHistoryItem.TypeText}" />
+            <Run Text="  ·  " />
+            <Run Text="{Binding SelectedHistoryItem.SizeText}" />
+            <Run Text="  ·  " />
+            <Run Text="{Binding SelectedHistoryItem.TimeText}" />
+          </TextBlock>
+        </StackPanel>
+      </Border>
     </Grid>
 
     <!-- 状态栏 -->
