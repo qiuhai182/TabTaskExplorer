@@ -4,7 +4,7 @@
              xmlns:views="using:TabTaskExplorer.App.Views"
              x:Class="TabTaskExplorer.App.Views.StartupPanel">
 
-  <Grid RowDefinitions="Auto,Auto,2*,Auto,3*,Auto" Margin="8,4,8,4">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="8,4,8,4">
 
     <!-- 操作行：系统启动项启停 -->
     <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
@@ -23,136 +23,152 @@
                  TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
     </StackPanel>
 
-    <!-- 系统启动项：表头与列表列宽一致，列边界可拖动 -->
-    <Grid Grid.Row="2" RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="0,8,0,0">
-      <TextBlock Text="系统启动项（程序与服务）" FontWeight="Medium" />
-      <Grid Grid.Row="1" Margin="0,6,0,3"
-            svc:ColumnResize.Enabled="True"
-            svc:ColumnResize.Widths="{Binding ColumnWidths}">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="200" />
-          <ColumnDefinition Width="80" />
-          <ColumnDefinition Width="90" />
-          <ColumnDefinition Width="80" />
-          <ColumnDefinition Width="2*" MaxWidth="460" />
-          <ColumnDefinition Width="60" />
-          <ColumnDefinition Width="80" />
-        </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0" Text="名称" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
-        <TextBlock Grid.Column="1" Text="类型" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
-        <TextBlock Grid.Column="2" Text="来源" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
-        <TextBlock Grid.Column="3" Text="范围" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
-        <TextBlock Grid.Column="4" Text="启动目标" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
-        <TextBlock Grid.Column="5" Text="状态" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
-        <TextBlock Grid.Column="6" Text="操作" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
-      </Grid>
-      <ListBox Grid.Row="2" x:Name="SystemList" ItemsSource="{Binding SystemItems}"
-               SelectedItem="{Binding SelectedSystemItem, Mode=TwoWay}"
-               SelectionMode="Single" Background="Transparent" Padding="0" BorderThickness="0">
-        <ListBox.ItemContainerTheme>
-          <ControlTheme TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="MinHeight" Value="26" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-          </ControlTheme>
-        </ListBox.ItemContainerTheme>
-        <ListBox.ItemTemplate>
-          <DataTemplate>
-            <Grid Margin="0,1"
-                  svc:ColumnResize.Widths="{Binding DataContext.ColumnWidths, RelativeSource={RelativeSource AncestorType=ListBox}}">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="200" />
-                <ColumnDefinition Width="80" />
-                <ColumnDefinition Width="90" />
-                <ColumnDefinition Width="80" />
-                <ColumnDefinition Width="2*" MaxWidth="460" />
-                <ColumnDefinition Width="60" />
-                <ColumnDefinition Width="80" />
-              </Grid.ColumnDefinitions>
-              <StackPanel Grid.Column="0" Spacing="0" VerticalAlignment="Center">
-                <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
-                           ToolTip.Tip="{Binding ImpactToolTip}" />
-                <TextBlock Text="{Binding ImpactText}" TextTrimming="CharacterEllipsis"
-                           FontSize="10" Foreground="{DynamicResource TextMutedBrush}"
-                           ToolTip.Tip="{Binding ImpactDetail}" />
-              </StackPanel>
-              <TextBlock Grid.Column="1" Text="{Binding KindText}" TextTrimming="CharacterEllipsis" />
-              <TextBlock Grid.Column="2" Text="{Binding SourceText}" TextTrimming="CharacterEllipsis" />
-              <TextBlock Grid.Column="3" Text="{Binding ScopeText}" TextTrimming="CharacterEllipsis" />
-              <TextBlock Grid.Column="4" Text="{Binding CommandText}" TextTrimming="CharacterEllipsis"
-                         ToolTip.Tip="{Binding CommandText}" />
-              <TextBlock Grid.Column="5" Text="{Binding StateText}" />
-              <Button Grid.Column="6" Content="{Binding ToggleActionText}" IsEnabled="{Binding CanToggle}"
-                      Click="OnRowToggleClick" Padding="6,1" FontSize="12"
-                      ToolTip.Tip="{Binding ToggleHint}" />
-            </Grid>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
-      <Border Grid.Row="3" Margin="0,5,0,0" Padding="6,4" MaxHeight="104"
-              BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="4">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <TextBlock Text="{Binding SelectedImpactDetail}" FontSize="11" TextWrapping="Wrap"
-                     Foreground="{DynamicResource TextMutedBrush}" />
-        </ScrollViewer>
-      </Border>
-      <TextBlock Grid.Row="4" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
-                 Foreground="{DynamicResource TextMutedBrush}"
-                 Text="提示：启动影响来自最近的系统诊断事件，仅作保守关联；无记录或无权读取不代表耗时为 0。注册表、启动文件夹与计划任务条目由本程序备份后禁用，可随时恢复；系统服务与系统级计划任务的启停需要以管理员身份运行本程序。" />
-    </Grid>
+    <!-- 主区域：左侧系统启动项与自定义列表，右侧全高「自定义启动项编辑」表单 -->
+    <Grid Grid.Row="2" ColumnDefinitions="*,10,460" Margin="0,8,0,0">
 
-    <!-- 自定义启动项标题与维护按钮：自动换行，避免窄窗口下按钮（尤其保存）被挤出视野 -->
-    <Grid Grid.Row="3" Margin="0,10,0,0" ColumnDefinitions="*,Auto">
-      <TextBlock Grid.Column="0" Text="自定义启动项（程序 / 快捷方式 / 脚本 / 网页链接）"
-                 FontWeight="Medium" VerticalAlignment="Center" TextWrapping="Wrap" />
-      <WrapPanel Grid.Column="1" Orientation="Horizontal" ItemSpacing="6" LineSpacing="4">
-        <Button Content="新建自定义项" Click="OnNewCustomClick" />
-        <Button Content="删除" Click="OnDeleteCustomClick" />
-        <Button Content="立即运行" Click="OnRunCustomClick" ToolTip.Tip="忽略开机判断，立即拉起选中的自定义启动项" />
-        <Button Content="启用 / 禁用自定义项" Click="OnToggleCustomClick" />
-      </WrapPanel>
-    </Grid>
+      <!-- 左栏：系统启动项表格 + 自定义启动项列表 -->
+      <Grid Grid.Column="0" RowDefinitions="Auto,3*,Auto,Auto,2*,Auto">
 
-    <!-- 自定义启动项：左侧列表 + 右侧编辑表单（表单固定底部保存按钮，字段两列整齐排布） -->
-    <Grid Grid.Row="4" ColumnDefinitions="*,8,420" Margin="0,6,0,0">
-      <Border Grid.Column="0" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="4">
-        <Panel>
-          <ListBox x:Name="CustomList" ItemsSource="{Binding CustomItems}"
-                   SelectedItem="{Binding SelectedCustomItem, Mode=TwoWay}"
-                   SelectionMode="Single" Background="Transparent" Padding="0" BorderThickness="0">
-            <ListBox.ItemContainerTheme>
-              <ControlTheme TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                <Setter Property="Padding" Value="4,3" />
-                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-              </ControlTheme>
-            </ListBox.ItemContainerTheme>
-            <ListBox.ItemTemplate>
-              <DataTemplate>
-                <StackPanel Spacing="1">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <views:VectorIcon Kind="{Binding IconKind}" Width="14" Height="14" Thickness="1.5"
-                                      VerticalAlignment="Center" IconBrush="{DynamicResource AccentGlyphBrush}" />
-                    <TextBlock Text="{Binding Name}" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding KindText}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
-                    <TextBlock Text="{Binding StateText}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
-                    <TextBlock Text="{Binding DelayText}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
-                  </StackPanel>
-                  <TextBlock Text="{Binding TargetText}" FontSize="11" TextTrimming="CharacterEllipsis"
-                             ToolTip.Tip="{Binding TargetText}" />
-                  <TextBlock Text="{Binding BootStateText}" FontSize="11" Foreground="{DynamicResource AccentGlyphBrush}" />
-                  <TextBlock Text="{Binding ResultText}" FontSize="11" TextTrimming="CharacterEllipsis"
-                             Foreground="{DynamicResource TextMutedBrush}" />
+        <!-- 系统启动项：表头与列表列宽一致，列边界可拖动 -->
+        <StackPanel Grid.Row="0">
+          <TextBlock Text="系统启动项（程序与服务）" FontWeight="Medium" />
+          <Grid Margin="0,6,0,3"
+                svc:ColumnResize.Enabled="True"
+                svc:ColumnResize.Widths="{Binding ColumnWidths}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="200" />
+              <ColumnDefinition Width="80" />
+              <ColumnDefinition Width="90" />
+              <ColumnDefinition Width="80" />
+              <ColumnDefinition Width="2*" MaxWidth="460" />
+              <ColumnDefinition Width="60" />
+              <ColumnDefinition Width="80" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="名称" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+            <TextBlock Grid.Column="1" Text="类型" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+            <TextBlock Grid.Column="2" Text="来源" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+            <TextBlock Grid.Column="3" Text="范围" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+            <TextBlock Grid.Column="4" Text="启动目标" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+            <TextBlock Grid.Column="5" Text="状态" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+            <TextBlock Grid.Column="6" Text="操作" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+          </Grid>
+        </StackPanel>
+
+        <ListBox Grid.Row="1" x:Name="SystemList" ItemsSource="{Binding SystemItems}"
+                 SelectedItem="{Binding SelectedSystemItem, Mode=TwoWay}"
+                 SelectionMode="Single" Background="Transparent" Padding="0" BorderThickness="0">
+          <ListBox.ItemContainerTheme>
+            <ControlTheme TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+              <Setter Property="Padding" Value="0" />
+              <Setter Property="MinHeight" Value="26" />
+              <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            </ControlTheme>
+          </ListBox.ItemContainerTheme>
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Grid Margin="0,1"
+                    svc:ColumnResize.Widths="{Binding DataContext.ColumnWidths, RelativeSource={RelativeSource AncestorType=ListBox}}">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="200" />
+                  <ColumnDefinition Width="80" />
+                  <ColumnDefinition Width="90" />
+                  <ColumnDefinition Width="80" />
+                  <ColumnDefinition Width="2*" MaxWidth="460" />
+                  <ColumnDefinition Width="60" />
+                  <ColumnDefinition Width="80" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="0" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
+                             ToolTip.Tip="{Binding ImpactToolTip}" />
+                  <TextBlock Text="{Binding ImpactText}" TextTrimming="CharacterEllipsis"
+                             FontSize="10" Foreground="{DynamicResource TextMutedBrush}"
+                             ToolTip.Tip="{Binding ImpactDetail}" />
                 </StackPanel>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-          <TextBlock IsVisible="{Binding HasNoCustomItems}" Margin="8" TextWrapping="Wrap"
-                     Foreground="{DynamicResource TextMutedBrush}"
-                     Text="暂无自定义启动项。在右侧填写「启动目标」后会自动解析名称、类型、参数、工作目录与图标，点「保存」即可加入本次开机自动拉起清单。" />
-        </Panel>
-      </Border>
+                <TextBlock Grid.Column="1" Text="{Binding KindText}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="2" Text="{Binding SourceText}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="3" Text="{Binding ScopeText}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="4" Text="{Binding CommandText}" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding CommandText}" />
+                <TextBlock Grid.Column="5" Text="{Binding StateText}" />
+                <Button Grid.Column="6" Content="{Binding ToggleActionText}" IsEnabled="{Binding CanToggle}"
+                        Click="OnRowToggleClick" Padding="6,1" FontSize="12"
+                        ToolTip.Tip="{Binding ToggleHint}" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
 
-      <Border Grid.Column="2" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="12">
+        <Border Grid.Row="2" Margin="0,5,0,0" Padding="6,4" MaxHeight="104"
+                BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="4">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <TextBlock Text="{Binding SelectedImpactDetail}" FontSize="11" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextMutedBrush}" />
+          </ScrollViewer>
+        </Border>
+
+        <TextBlock Grid.Row="3" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextMutedBrush}"
+                   Text="提示：启动影响来自最近的系统诊断事件，仅作保守关联；无记录或无权读取不代表耗时为 0。注册表、启动文件夹与计划任务条目由本程序备份后禁用，可随时恢复；系统服务与系统级计划任务的启停需要以管理员身份运行本程序。" />
+
+        <!-- 自定义启动项标题与维护按钮：自动换行，避免窄窗口下按钮（尤其保存）被挤出视野 -->
+        <Grid Grid.Row="4" Margin="0,10,0,0" RowDefinitions="Auto,*">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Text="自定义启动项（程序 / 快捷方式 / 脚本 / 网页链接）"
+                       FontWeight="Medium" VerticalAlignment="Center" TextWrapping="Wrap" />
+            <WrapPanel Grid.Column="1" Orientation="Horizontal" ItemSpacing="6" LineSpacing="4">
+              <Button Content="新建自定义项" Click="OnNewCustomClick" />
+              <Button Content="删除" Click="OnDeleteCustomClick" />
+              <Button Content="立即运行" Click="OnRunCustomClick" ToolTip.Tip="忽略开机判断，立即拉起选中的自定义启动项" />
+              <Button Content="启用 / 禁用自定义项" Click="OnToggleCustomClick" />
+            </WrapPanel>
+          </Grid>
+          <Border Grid.Row="1" Margin="0,6,0,0" BorderBrush="{DynamicResource SubtleBorderBrush}"
+                  BorderThickness="1" CornerRadius="6" Padding="4">
+            <Panel>
+              <ListBox x:Name="CustomList" ItemsSource="{Binding CustomItems}"
+                       SelectedItem="{Binding SelectedCustomItem, Mode=TwoWay}"
+                       SelectionMode="Single" Background="Transparent" Padding="0" BorderThickness="0">
+                <ListBox.ItemContainerTheme>
+                  <ControlTheme TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                    <Setter Property="Padding" Value="4,3" />
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                  </ControlTheme>
+                </ListBox.ItemContainerTheme>
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel Spacing="1">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <views:VectorIcon Kind="{Binding IconKind}" Width="14" Height="14" Thickness="1.5"
+                                          VerticalAlignment="Center" IconBrush="{DynamicResource AccentGlyphBrush}" />
+                        <TextBlock Text="{Binding Name}" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding KindText}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                        <TextBlock Text="{Binding StateText}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                        <TextBlock Text="{Binding DelayText}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                      </StackPanel>
+                      <TextBlock Text="{Binding TargetText}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding TargetText}" />
+                      <TextBlock Text="{Binding BootStateText}" FontSize="11" Foreground="{DynamicResource AccentGlyphBrush}" />
+                      <TextBlock Text="{Binding ResultText}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource TextMutedBrush}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <TextBlock IsVisible="{Binding HasNoCustomItems}" Margin="8" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextMutedBrush}"
+                         Text="暂无自定义启动项。在右侧填写「启动目标」后会自动解析名称、类型、参数、工作目录与图标，点「保存」即可加入本次开机自动拉起清单。" />
+            </Panel>
+          </Border>
+        </Grid>
+
+        <TextBlock Grid.Row="5" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextMutedBrush}"
+                   Text="自定义启动项在每次开机后首次启动本程序时自动拉起；「立即运行」可跳过开机判断马上验证。" />
+      </Grid>
+
+      <!-- 右栏：自定义启动项编辑表单，从主区域顶部贯穿到底部，字段与保存按钮醒目且不缩在角落 -->
+      <Border Grid.Column="2" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1"
+              CornerRadius="6" Padding="14">
         <DockPanel LastChildFill="True">
           <!-- 显眼的保存按钮固定在表单底部，不随字段滚动消失 -->
           <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right"
@@ -166,8 +182,9 @@
           </StackPanel>
 
           <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <StackPanel Spacing="6">
-              <TextBlock Text="自定义启动项编辑" FontWeight="Medium" Margin="0,0,0,2" />
+            <StackPanel Spacing="8">
+              <TextBlock Text="自定义启动项编辑" FontWeight="Medium" FontSize="14"
+                         Foreground="{DynamicResource AccentGlyphBrush}" Margin="0,0,0,4" />
 
               <Grid ColumnDefinitions="*,8,*">
                 <StackPanel Grid.Column="0" Spacing="2">
@@ -187,7 +204,7 @@
 
               <TextBlock Text="启动目标" FontSize="12" Margin="0,4,0,0" />
               <Grid ColumnDefinitions="*,6,Auto">
-                <TextBox Grid.Column="0" Text="{Binding EditTarget, Mode=TwoWay}"
+                <TextBox Grid.Column="0" Text="{Binding EditTarget, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          Watermark="程序路径 / 快捷方式 / 脚本 / https://..." />
                 <Button Grid.Column="2" Content="浏览" Click="OnBrowseTargetClick" />
               </Grid>
@@ -217,7 +234,7 @@
     </Grid>
 
     <!-- 最近一次操作结果 -->
-    <TextBlock Grid.Row="5" Margin="0,8,0,0" Text="{Binding StatusText}" TextWrapping="Wrap"
+    <TextBlock Grid.Row="3" Margin="0,8,0,0" Text="{Binding StatusText}" TextWrapping="Wrap"
                Foreground="{DynamicResource TextMutedBrush}" />
   </Grid>
 </UserControl>

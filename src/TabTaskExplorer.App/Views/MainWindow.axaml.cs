@@ -1384,7 +1384,7 @@ public partial class MainWindow : Window
     /// <summary>挂接当前选中标签的属性监听（驱动地址栏、面包屑与状态栏联动，覆盖全部标签类型）。</summary>
     private void AttachSelectedTabListener()
     {
-        INotifyPropertyChanged? current = this.ViewModel?.SelectedTab;
+        INotifyPropertyChanged? current = this.ViewModel?.SelectedTab as INotifyPropertyChanged;
         if (object.ReferenceEquals(current, this.breadcrumbTab))
         {
             return;

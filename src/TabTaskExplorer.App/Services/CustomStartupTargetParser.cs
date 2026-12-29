@@ -107,8 +107,9 @@ public static class CustomStartupTargetParser
     }
 
     /// <summary>
-    /// 拆分「程序路径 + 参数」：优先识别带引号的可执行文件，
-    /// 其次按最长真实存在的文件路径前缀切分（兼容未加引号的 C:\Program Files\...），
+    /// 拆分「程序路径 + 参数」：优先识别带引号的可执行文件与整条真实存在的文件路径
+    /// （例如未加引号且无参数的 C:\Program Files\Steam++\Steam++.exe），
+    /// 再按最长真实存在的文件路径前缀切分，随后按「已存在目录 + 文件名」拼接，
     /// 最后退回首个空白分词。
     /// </summary>
     private static bool TrySplitCommandLine(string input, out string target, out string arguments)
@@ -126,6 +127,13 @@ public static class CustomStartupTargetParser
             }
             target = input.Trim('"').Trim();
             return target.Length > 0;
+        }
+
+        // 整条输入就是已存在的文件（含空格但无参数）：不能按首个空格截断
+        if (File.Exists(input))
+        {
+            target = input;
+            return true;
         }
 
         int longestExisting = -1;
@@ -148,6 +156,31 @@ public static class CustomStartupTargetParser
             return true;
         }
 
+        // 目标文件尚未存在但所在目录存在：取最长已存在目录（按路径分隔符切分），
+        // 再从目录后按可执行扩展名或空白切出文件名，兼容含空格的文件名与参数
+        int longestDirectory = -1;
+        for (int index = 0; index < input.Length; index++)
+        {
+            if (input[index] != '\\' && input[index] != '/')
+            {
+                continue;
+            }
+            if (index > 0 && Directory.Exists(input.Substring(0, index)))
+            {
+                longestDirectory = index + 1;
+            }
+        }
+        if (longestDirectory > 0 && longestDirectory < input.Length)
+        {
+            int fileNameEnd = FindFileNameEnd(input, longestDirectory);
+            if (fileNameEnd > longestDirectory)
+            {
+                target = input.Substring(0, fileNameEnd).Trim();
+                arguments = input.Substring(fileNameEnd).Trim();
+                return true;
+            }
+        }
+
         int firstSpace = -1;
         for (int index = 0; index < input.Length; index++)
         {
@@ -165,6 +198,52 @@ public static class CustomStartupTargetParser
         target = input.Substring(0, firstSpace).Trim();
         arguments = input.Substring(firstSpace).Trim();
         return target.Length > 0;
+    }
+
+    private static readonly string[] LaunchableExtensions =
+        new string[] { ".exe", ".lnk", ".app", ".bat", ".cmd", ".ps1", ".sh", ".py", ".js", ".vbs", ".url" };
+
+    /// <summary>
+    /// 在目录之后的剩余文本中定位目标文件名结尾：优先取第一个可执行扩展名结束位置，
+    /// 其次取首个空白，使「含空格文件名 + 参数」也能正确拆分。
+    /// </summary>
+    private static int FindFileNameEnd(string input, int start)
+    {
+        int best = -1;
+        foreach (string extension in LaunchableExtensions)
+        {
+            int search = start;
+            while (search < input.Length)
+            {
+                int found = input.IndexOf(extension, search, StringComparison.OrdinalIgnoreCase);
+                if (found < 0)
+                {
+                    break;
+                }
+                int end = found + extension.Length;
+                if (end == input.Length || char.IsWhiteSpace(input[end]))
+                {
+                    if (best < 0 || end < best)
+                    {
+                        best = end;
+                    }
+                    break;
+                }
+                search = end;
+            }
+        }
+        if (best > 0)
+        {
+            return best;
+        }
+        for (int index = start; index < input.Length; index++)
+        {
+            if (char.IsWhiteSpace(input[index]))
+            {
+                return index;
+            }
+        }
+        return input.Length;
     }
 
     private static string DescribeType(string target)

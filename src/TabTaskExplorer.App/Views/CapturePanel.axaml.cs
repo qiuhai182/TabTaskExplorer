@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -89,7 +90,7 @@ public partial class CapturePanel : UserControl
                 => "HistoryListTemplate",
             _ => "HistoryDetailsTemplate",
         };
-        this.HistoryList.ItemTemplate = this.FindResource(resourceName) as DataTemplate;
+        this.HistoryList.ItemTemplate = this.FindResource(resourceName) as IDataTemplate;
     }
 
     /// <summary>产物历史选择变化：同步选中路径与单条选中项，供顶部菜单栏命令与详细信息窗格使用。</summary>

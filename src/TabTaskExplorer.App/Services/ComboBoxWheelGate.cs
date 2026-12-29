@@ -10,7 +10,7 @@ namespace TabTaskExplorer.App.Services;
 /// 全局下拉框滚轮闸门：未展开的 ComboBox 不响应鼠标滚轮，避免误改当前选中项；
 /// 下拉展开时保留滚轮滚动选项列表的能力。由 App.axaml 的全局样式统一附加到所有 ComboBox。
 /// </summary>
-public static class ComboBoxWheelGate
+public sealed class ComboBoxWheelGate
 {
     /// <summary>是否启用滚轮闸门（全局样式设为 True）。</summary>
     public static readonly AttachedProperty<bool> EnabledProperty =

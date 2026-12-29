@@ -73,6 +73,49 @@ public class CustomStartupTargetParserTests
         }
     }
 
+    [Fact]
+    public void Parse_UnquotedExistingPathWithSpacesAndNoArguments_KeepsWholePath()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "TTE_ParserNoArgs_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string exe = Path.Combine(dir, "Steam++.exe");
+            File.WriteAllText(exe, "stub");
+            var info = CustomStartupTargetParser.Parse(exe);
+            Assert.NotNull(info);
+            Assert.Equal(exe, info!.Target);
+            Assert.Equal(string.Empty, info.Arguments);
+            Assert.Equal("Steam++", info.Name);
+            Assert.Equal(dir, info.WorkingDirectory);
+            Assert.Equal(StartupItemType.Program, info.ItemType);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void Parse_UnquotedPathWithSpacesInExistingDirectory_KeepsWholePath()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "TTE_ParserDir_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string exe = Path.Combine(dir, "not created yet.exe");
+            var info = CustomStartupTargetParser.Parse(exe + " --flag");
+            Assert.NotNull(info);
+            Assert.Equal(exe, info!.Target);
+            Assert.Equal("--flag", info.Arguments);
+            Assert.Equal("not created yet", info.Name);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
     [Theory]
     [InlineData("C:\\Tools\\startup.bat", StartupItemType.Script, "code")]
     [InlineData("/opt/app/run.sh", StartupItemType.Script, "code")]
