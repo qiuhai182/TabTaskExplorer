@@ -84,6 +84,10 @@ public class WindowsScreenCaptureService : IScreenCaptureService
         {
             area = WindowsScreenGeometry.GetPrimaryScreenArea();
         }
+        else if (request.Target == CaptureTarget.OwnWindows)
+        {
+            area = WindowsScreenGeometry.GetOwnWindowsUnionArea();
+        }
         else if (request.Target == CaptureTarget.ActiveWindow)
         {
             area = WindowsScreenGeometry.GetActiveWindowArea();

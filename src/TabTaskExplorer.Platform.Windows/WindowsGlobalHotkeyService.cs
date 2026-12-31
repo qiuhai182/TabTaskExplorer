@@ -26,8 +26,6 @@ public class WindowsGlobalHotkeyService : IGlobalHotkeyService, IDisposable
 
     private const int MessageQuit = 0x0012;
 
-    private const uint HookFlagInjected = 0x10;
-
     private const int VirtualKeyShift = 0x10;
 
     private const int VirtualKeyControl = 0x11;
@@ -328,11 +326,8 @@ public class WindowsGlobalHotkeyService : IGlobalHotkeyService, IDisposable
             return CallNextHookEx(this.hookHandle, code, parameterW, parameterL);
         }
         KeyboardHookData data = Marshal.PtrToStructure<KeyboardHookData>(parameterL);
-        if ((data.Flags & HookFlagInjected) != 0u)
-        {
-            // 忽略程序模拟注入的按键，避免与自动化脚本互相触发
-            return CallNextHookEx(this.hookHandle, code, parameterW, parameterL);
-        }
+        // 不按 LLKHF_INJECTED 过滤：远程桌面、屏幕键盘、第三方辅助工具与自动化测试同样属于
+        // 「电脑上任意位置按下的快捷键」，一律参与匹配；本程序自身不注入按键，不存在自触发循环。
         int message = parameterW.ToInt32();
         bool isDown = message == MessageKeyDown || message == MessageSystemKeyDown;
         bool isUp = message == MessageKeyUp || message == MessageSystemKeyUp;

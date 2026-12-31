@@ -54,6 +54,30 @@ internal static class WindowsShellMenuPopup
     /// <summary>菜单项：分隔线。</summary>
     private const uint MenuSeparator = 0x00000800;
 
+    /// <summary>MENUITEMINFO.fMask：状态。</summary>
+    private const uint MiiMState = 0x00000001;
+
+    /// <summary>MENUITEMINFO.fMask：命令编号。</summary>
+    private const uint MiiMId = 0x00000002;
+
+    /// <summary>MENUITEMINFO.fMask：子菜单句柄。</summary>
+    private const uint MiiMSubMenu = 0x00000004;
+
+    /// <summary>MENUITEMINFO.fMask：扩展数据。</summary>
+    private const uint MiiMData = 0x00000020;
+
+    /// <summary>MENUITEMINFO.fMask：显示文字。</summary>
+    private const uint MiiMString = 0x00000040;
+
+    /// <summary>MENUITEMINFO.fMask：位图。</summary>
+    private const uint MiiMBitmap = 0x00000080;
+
+    /// <summary>MENUITEMINFO.fMask：类型标志。</summary>
+    private const uint MiiMFType = 0x00000100;
+
+    /// <summary>MENUITEMINFO 读取/恢复时关注的全部字段。</summary>
+    private const uint MiiMFull = MiiMState | MiiMId | MiiMSubMenu | MiiMData | MiiMString | MiiMBitmap | MiiMFType;
+
     /// <summary>按位置读取/删除菜单项。</summary>
     private const uint MenuByPosition = 0x00000400;
 
@@ -531,6 +555,7 @@ internal static class WindowsShellMenuPopup
             {
                 throw new InvalidOperationException("系统外壳构建右键菜单失败，错误码=" + queryResult);
             }
+            this.SortShellMenuByGroups();
             this.AppendOwnCommands();
         }
 
@@ -708,6 +733,125 @@ internal static class WindowsShellMenuPopup
             this.contextMenu2 = QueryInterface<IContextMenu2>(contextPointer);
             this.contextMenu3 = QueryInterface<IContextMenu3>(contextPointer);
             Marshal.Release(contextPointer);
+        }
+
+        /// <summary>
+        /// 按自然含义分组重排系统菜单项：打开类 → Git/SVN/Tortoise → 工具类 → 新建 → 权限/属性/管理 → 其它。
+        /// 重建时逐项保留外壳分配的 wID、类型标志、状态、子菜单句柄与扩展数据，
+        /// 因此 InvokeCommand 的 offset 与 WM_INITMENUPOPUP 消息转发仍对应原扩展项。
+        /// 分组之间只保留一条分隔线；同组内部保持外壳原始相对顺序。
+        /// </summary>
+        private void SortShellMenuByGroups()
+        {
+            int count = GetMenuItemCount(this.menu);
+            if (count <= 1)
+            {
+                return;
+            }
+            List<NativeMenuItemSnapshot> items = new List<NativeMenuItemSnapshot>();
+            // 必须用原始指针缓冲读取菜单文字：分隔线 / 所有者绘制项在 MiiMString 下不会写入文本，
+            // 若使用 StringBuilder 封送，Windows 置 cch=0 时 CLR 会抛出 ArgumentException 导致原生菜单构建失败
+            IntPtr textBuffer = Marshal.AllocHGlobal(2048);
+            try
+            {
+                for (uint position = 0; position < (uint)count; position++)
+                {
+                    Marshal.WriteInt16(textBuffer, 0, 0);
+                    MENUITEMINFOW info = new MENUITEMINFOW();
+                    info.cbSize = (uint)Marshal.SizeOf<MENUITEMINFOW>();
+                    info.fMask = MiiMFull;
+                    info.dwTypeData = textBuffer;
+                    info.cch = 512;
+                    if (!GetMenuItemInfoW(this.menu, position, true, ref info))
+                    {
+                        // 任一项读取失败即放弃重排，原样显示外壳菜单，避免破坏命令映射
+                        return;
+                    }
+                    NativeMenuItemSnapshot snapshot = new NativeMenuItemSnapshot();
+                    snapshot.Info = info;
+                    snapshot.IsSeparator = (info.fType & MenuSeparator) != 0;
+                    bool isTextItem = (info.fType & (MenuSeparator | 0x00000100 | 0x00000004)) == 0;
+                    snapshot.Text = isTextItem ? (Marshal.PtrToStringUni(textBuffer) ?? string.Empty) : string.Empty;
+                    snapshot.Group = snapshot.IsSeparator ? -1 : NativeMenuGrouping.GetGroupOrder(snapshot.Text);
+                    items.Add(snapshot);
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(textBuffer);
+            }
+
+            // 稳定排序：同组保持外壳原有相对顺序，分隔线不参与排序
+            List<NativeMenuItemSnapshot> ordered = new List<NativeMenuItemSnapshot>();
+            for (int group = 0; group <= 5; group++)
+            {
+                for (int index = 0; index < items.Count; index++)
+                {
+                    if (!items[index].IsSeparator && items[index].Group == group)
+                    {
+                        ordered.Add(items[index]);
+                    }
+                }
+            }
+            if (ordered.Count == 0)
+            {
+                return;
+            }
+
+            for (int position = count - 1; position >= 0; position--)
+            {
+                DeleteMenu(this.menu, (uint)position, MenuByPosition);
+            }
+            int written = 0;
+            int previousGroup = -1;
+            foreach (NativeMenuItemSnapshot item in ordered)
+            {
+                if (previousGroup >= 0 && item.Group != previousGroup)
+                {
+                    AppendMenuW(this.menu, MenuSeparator, UIntPtr.Zero, null);
+                }
+                MENUITEMINFOW info = item.Info;
+                uint appendFlags = info.fType & ~MenuSeparator;
+                bool isOwnerDraw = (appendFlags & 0x00000100) != 0;
+                string? display = isOwnerDraw ? null :
+                    (string.IsNullOrEmpty(item.Text) ? null : item.Text);
+                bool appended;
+                if ((appendFlags & MenuPopup) != 0 && info.hSubMenu != IntPtr.Zero)
+                {
+                    // 子菜单必须用 hSubMenu 作为菜单句柄追加，否则动态子菜单的句柄会丢失
+                    appended = AppendMenuW(this.menu, appendFlags, (UIntPtr)info.hSubMenu.ToInt64(), display);
+                }
+                else if (isOwnerDraw || (appendFlags & 0x00000004) != 0)
+                {
+                    // 所有者绘制 / 位图项的 lpNewItem 是 itemData 数值而非字符串
+                    appended = AppendMenuW(this.menu, appendFlags, (UIntPtr)info.dwItemData.ToInt64(), null);
+                }
+                else
+                {
+                    appended = AppendMenuW(this.menu, appendFlags, new UIntPtr(info.wID), display);
+                }
+                if (!appended)
+                {
+                    // 追加失败时至少保留可见文字与命令编号，避免后续项的索引整体错位
+                    AppendMenuW(this.menu, MenuString, new UIntPtr(info.wID), item.Text);
+                }
+                // 不再回写 MiiMString：文字已由 AppendMenuW 写入，回写指针缓冲可能破坏菜单项
+                info.fMask = MiiMFull & ~MiiMString;
+                info.dwTypeData = IntPtr.Zero;
+                info.cch = 0;
+                SetMenuItemInfoW(this.menu, (uint)written, true, ref info);
+                written++;
+                previousGroup = item.Group;
+            }
+            string diagnostic = "右键菜单按分组自然排序：项目数=" + ordered.Count
+                + " 分组=打开类→Git/SVN/Tortoise→工具→新建→权限/属性→其它"
+                + " 结果=已保留各命令编号与子菜单句柄";
+            Action<string>? reporter = WindowsSystemContextMenuService.MenuDiagnosticsReporter;
+            if (reporter != null)
+            {
+                try { reporter(diagnostic); } catch (Exception) { }
+            }
+            Trace.TraceInformation(diagnostic);
         }
 
         /// <summary>
@@ -938,6 +1082,32 @@ internal static class WindowsShellMenuPopup
         }
     }
 
+    /// <summary>重排前快照的单条原生菜单项：保留外壳命令编号、类型、状态、子菜单与扩展数据。</summary>
+    private struct NativeMenuItemSnapshot
+    {
+        public MENUITEMINFOW Info;
+        public bool IsSeparator;
+        public string Text;
+        public int Group;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MENUITEMINFOW
+    {
+        public uint cbSize;
+        public uint fMask;
+        public uint fType;
+        public uint fState;
+        public uint wID;
+        public IntPtr hSubMenu;
+        public IntPtr hbmpChecked;
+        public IntPtr hbmpUnchecked;
+        public IntPtr dwItemData;
+        public IntPtr dwTypeData;
+        public uint cch;
+        public IntPtr hbmpItem;
+    }
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct WNDCLASSEX
     {
@@ -1140,6 +1310,12 @@ internal static class WindowsShellMenuPopup
 
     [DllImport("user32.dll")]
     private static extern bool DeleteMenu(IntPtr menuHandle, uint position, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetMenuItemInfoW")]
+    private static extern bool GetMenuItemInfoW(IntPtr menuHandle, uint item, bool byPosition, ref MENUITEMINFOW info);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SetMenuItemInfoW")]
+    private static extern bool SetMenuItemInfoW(IntPtr menuHandle, uint item, bool byPosition, ref MENUITEMINFOW info);
 
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);

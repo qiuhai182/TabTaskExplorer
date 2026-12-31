@@ -16,12 +16,14 @@
       <Grid x:Name="ListAreaGrid" Grid.Column="0" RowDefinitions="Auto,*" DoubleTapped="OnListBackgroundDoubleTapped">
         <Grid.ContextMenu>
           <ContextMenu Opening="OnBackgroundMenuOpening">
+            <MenuItem Header="在此处打开终端" Tag="MenuOpenTerminal" Click="OnMenuOpenTerminalClick" />
+            <MenuItem Header="用 VS Code 打开" Tag="MenuOpenVsCode" Click="OnMenuOpenVsCodeClick" />
+            <MenuItem Header="在此打开 Windows cmd" Tag="MenuOpenCmd" Click="OnMenuOpenCmdClick" />
+            <Separator />
             <MenuItem Header="刷新" Tag="MenuRefresh" Click="OnBackgroundRefreshClick" />
             <MenuItem Header="返回上一级" Tag="MenuNavigateUp" Click="OnBackgroundNavigateUpClick" />
             <MenuItem Header="粘贴" Tag="MenuPaste" Click="OnBackgroundPasteClick" />
             <MenuItem Header="新建文件夹…" Tag="MenuNewFolder" Click="OnBackgroundNewFolderClick" />
-            <MenuItem Header="在此处打开终端" Tag="MenuOpenTerminal" Click="OnMenuOpenTerminalClick" />
-            <MenuItem Header="用 VS Code 打开" Tag="MenuOpenVsCode" Click="OnMenuOpenVsCodeClick" />
             <Separator />
             <MenuItem Header="系统右键菜单（全部）" IsVisible="False" Tag="SystemMenuItemsHost" />
           </ContextMenu>
@@ -29,8 +31,21 @@
         <!-- 表头：星号名称列设上限，窗口过宽时右侧留白；启用列宽拖动，拖动结果经 ColumnWidths 同步到所有行。
              右边距由代码按实测滚动条宽度设置（滚动条独占右侧一列），保证表头与表格右边缘对齐 -->
         <Grid x:Name="HeaderGrid" Grid.Row="0" Margin="0,0,0,4" IsVisible="{Binding IsDetailsLayout}"
+              ContextRequested="OnHeaderContextRequested"
               svc:ColumnResize.Enabled="True"
               svc:ColumnResize.Widths="{Binding ColumnWidths}">
+          <!-- 表头右键：弹出与 Windows 任务管理器一致的「显示列」复选框菜单，勾选即显示、取消即隐藏 -->
+          <Grid.ContextFlyout>
+            <MenuFlyout Placement="BottomEdgeAlignedLeft" Opening="OnColumnMenuOpening">
+              <MenuItem Header="显示列" IsEnabled="False" />
+              <Separator />
+              <MenuItem x:Name="HeaderColumnNameItem" Header="名称" Tag="Name" ToggleType="CheckBox" Click="OnToggleColumnClick" />
+              <MenuItem x:Name="HeaderColumnModifiedItem" Header="修改日期" Tag="Modified" ToggleType="CheckBox" Click="OnToggleColumnClick" />
+              <MenuItem x:Name="HeaderColumnTypeItem" Header="类型" Tag="Type" ToggleType="CheckBox" Click="OnToggleColumnClick" />
+              <MenuItem x:Name="HeaderColumnSizeItem" Header="大小" Tag="Size" ToggleType="CheckBox" Click="OnToggleColumnClick" />
+              <MenuItem x:Name="HeaderColumnAttributesItem" Header="属性" Tag="Attributes" ToggleType="CheckBox" Click="OnToggleColumnClick" />
+            </MenuFlyout>
+          </Grid.ContextFlyout>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="30" />
             <ColumnDefinition Width="26" />
@@ -42,49 +57,88 @@
           </Grid.ColumnDefinitions>
           <TextBlock Grid.Column="0" />
           <TextBlock Grid.Column="1" />
-          <Button Grid.Column="2" Tag="Name" Click="OnSortClick" IsVisible="{Binding ShowNameColumn}" FontWeight="Medium" HorizontalAlignment="Left" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}">
+          <Button Grid.Column="2" Tag="Name" Click="OnSortClick" IsVisible="{Binding ShowNameColumn}" FontWeight="Medium" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}">
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="名称" />
               <TextBlock x:Name="ArrowName" Margin="4,0,0,0" />
             </StackPanel>
           </Button>
-          <Button Grid.Column="3" Tag="Modified" Click="OnSortClick" IsVisible="{Binding ShowModifiedColumn}" FontWeight="Medium" HorizontalAlignment="Left" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}">
+          <Button Grid.Column="3" Tag="Modified" Click="OnSortClick" IsVisible="{Binding ShowModifiedColumn}" FontWeight="Medium" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}">
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="修改日期" />
               <TextBlock x:Name="ArrowModified" Margin="4,0,0,0" />
             </StackPanel>
           </Button>
-          <Button Grid.Column="4" Tag="Type" Click="OnSortClick" IsVisible="{Binding ShowTypeColumn}" FontWeight="Medium" HorizontalAlignment="Left" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}">
+          <Button Grid.Column="4" Tag="Type" Click="OnSortClick" IsVisible="{Binding ShowTypeColumn}" FontWeight="Medium" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}">
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="类型" />
               <TextBlock x:Name="ArrowType" Margin="4,0,0,0" />
             </StackPanel>
           </Button>
-          <Button Grid.Column="5" Tag="Size" Click="OnSortClick" IsVisible="{Binding ShowSizeColumn}" FontWeight="Medium" HorizontalAlignment="Left" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}">
+          <Button Grid.Column="5" Tag="Size" Click="OnSortClick" IsVisible="{Binding ShowSizeColumn}" FontWeight="Medium" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}">
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="大小" />
               <TextBlock x:Name="ArrowSize" Margin="4,0,0,0" />
             </StackPanel>
           </Button>
-          <Button Grid.Column="6" Tag="Attributes" Click="OnSortClick" IsVisible="{Binding ShowAttributesColumn}" FontWeight="Medium" HorizontalAlignment="Left" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}">
+          <Button Grid.Column="6" Tag="Attributes" Click="OnSortClick" IsVisible="{Binding ShowAttributesColumn}" FontWeight="Medium" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}">
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="属性" />
               <TextBlock x:Name="ArrowAttributes" Margin="4,0,0,0" />
             </StackPanel>
           </Button>
+
+          <!-- 列间分隔线：每列标题区清晰分隔，不参与命中测试以免影响排序与列宽拖动 -->
+          <Border Grid.Column="2" Width="1" Margin="0,4,4,4" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                  Background="{DynamicResource SubtleBorderBrush}" IsHitTestVisible="False" ZIndex="2" />
+          <Border Grid.Column="3" Width="1" Margin="0,4,4,4" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                  Background="{DynamicResource SubtleBorderBrush}" IsHitTestVisible="False" ZIndex="2" />
+          <Border Grid.Column="4" Width="1" Margin="0,4,4,4" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                  Background="{DynamicResource SubtleBorderBrush}" IsHitTestVisible="False" ZIndex="2" />
+          <Border Grid.Column="5" Width="1" Margin="0,4,4,4" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                  Background="{DynamicResource SubtleBorderBrush}" IsHitTestVisible="False" ZIndex="2" />
+          <Border Grid.Column="6" Width="1" Margin="0,4,4,4" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                  Background="{DynamicResource SubtleBorderBrush}" IsHitTestVisible="False" ZIndex="2" />
+
+          <!-- 列头右侧筛选下拉：点击展开带复选框的临时筛选列表，不写入配置 -->
+          <Button x:Name="FilterNameButton" Grid.Column="2" Tag="Name" Content="▾" FontSize="10" Padding="0"
+                  Width="20" Height="22" Margin="0,0,6,0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
+                  ToolTip.Tip="筛选名称" Click="OnColumnFilterButtonClick" ZIndex="4" />
+          <Button x:Name="FilterModifiedButton" Grid.Column="3" Tag="Modified" Content="▾" FontSize="10" Padding="0"
+                  Width="20" Height="22" Margin="0,0,6,0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
+                  ToolTip.Tip="筛选修改日期" Click="OnColumnFilterButtonClick" ZIndex="4" />
+          <Button x:Name="FilterTypeButton" Grid.Column="4" Tag="Type" Content="▾" FontSize="10" Padding="0"
+                  Width="20" Height="22" Margin="0,0,6,0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
+                  ToolTip.Tip="筛选类型" Click="OnColumnFilterButtonClick" ZIndex="4" />
+          <Button x:Name="FilterSizeButton" Grid.Column="5" Tag="Size" Content="▾" FontSize="10" Padding="0"
+                  Width="20" Height="22" Margin="0,0,6,0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
+                  ToolTip.Tip="筛选大小" Click="OnColumnFilterButtonClick" ZIndex="4" />
+          <Button x:Name="FilterAttributesButton" Grid.Column="6" Tag="Attributes" Content="▾" FontSize="10" Padding="0"
+                  Width="20" Height="22" Margin="0,0,6,0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
+                  ToolTip.Tip="筛选属性" Click="OnColumnFilterButtonClick" ZIndex="4" />
         </Grid>
         <!-- 列表区：ListBox 直接占 star 行由自身滚动（与磁盘视图一致）。
              若用外层 ScrollViewer + StackPanel 包裹，ListBox 内部 ScrollViewer 视口被撑到内容全高，
              它会吞掉滚轮事件却无处可滚，外层也收不到滚轮，导致文件夹视图无法滚动；同时虚拟化也会失效。 -->
         <Panel Grid.Row="1" x:Name="ListHost">
             <!-- 详细信息视图：ListBox 自带虚拟化，大目录也流畅 -->
-            <ListBox x:Name="RowList" ItemsSource="{Binding VisibleRows}" IsVisible="{Binding IsRowStyleLayout}"
+            <ListBox x:Name="RowList" Classes="rowlist" ItemsSource="{Binding VisibleRows}" IsVisible="{Binding IsRowStyleLayout}"
                      SelectionMode="Single" Background="Transparent" Padding="0" BorderThickness="0">
               <ListBox.ItemContainerTheme>
                 <ControlTheme TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                   <Setter Property="Padding" Value="0" />
                   <Setter Property="MinHeight" Value="28" />
-                  <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                  <Setter Property="HorizontalContentAlignment" Value="Left" />
                 </ControlTheme>
               </ListBox.ItemContainerTheme>
               <ListBox.ItemTemplate>

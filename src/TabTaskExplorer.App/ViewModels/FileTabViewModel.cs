@@ -72,7 +72,7 @@ public sealed class DevelopmentToolLaunchResult
 /// 路径为空字符串时表示"此电脑"根视图，展示全部磁盘分区。
 /// 目录枚举在后台线程执行，避免大文件夹冻结界面。
 /// </summary>
-public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, ITabView
+public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, IColumnAutoFitViewModel, ITabView
 {
     /// <summary>标签类型标识：文件列表。</summary>
     public virtual string Kind
@@ -93,8 +93,11 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     /// <summary>列标识到网格列序号的映射：0 勾选框、1 图标、2 名称、3 修改日期、4 类型、5 大小、6 属性。</summary>
     private static readonly string[] ColumnNames = new string[] { "Select", "Icon", "Name", "Modified", "Type", "Size", "Attributes" };
 
-    /// <summary>默认列宽（像素），与界面文件中的初始列定义保持一致。</summary>
-    private static readonly double[] DefaultColumnWidths = new double[] { 30, 26, 480, 140, 130, 110, 100 };
+    /// <summary>默认列宽（像素），与界面文件中的初始列定义保持一致（名称列 3* 上限 560）。</summary>
+    private static readonly double[] DefaultColumnWidths = new double[] { 30, 26, 560, 140, 130, 110, 100 };
+
+    /// <summary>按表头实测宽度同步得到的行宽缓存；负值表示按列宽字符串计算。</summary>
+    private double measuredContentRowWidth = -1.0;
 
     /// <summary>压缩包服务：识别压缩包文件并触发预览标签打开请求（与提供者无关，始终可用）。</summary>
     private readonly IArchiveService archiveService;
@@ -105,6 +108,10 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     private readonly List<string> backStack = new List<string>();
     private readonly List<string> forwardStack = new List<string>();
     private List<FileRow> allRows = new List<FileRow>();
+
+    /// <summary>列头临时筛选：列标识 → 勾选的筛选项标识集合；只存内存，刷新或切换目录即清空，不写入配置。</summary>
+    private readonly Dictionary<string, HashSet<string>> columnFilters =
+        new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
     private string currentPath = string.Empty;
     private string title = "此电脑";
@@ -162,6 +169,88 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     private static readonly Lazy<LocalDevelopmentToolAvailability> DevelopmentTools =
         new Lazy<LocalDevelopmentToolAvailability>(DetectDevelopmentTools, System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
 
+    /// <summary>当前目录全部条目（未经过搜索与列头筛选），供列头筛选下拉生成类型等动态选项。</summary>
+    public IReadOnlyList<FileRow> AllRows
+    {
+        get { return this.allRows; }
+    }
+
+    /// <summary>当前是否存在生效的列头临时筛选。</summary>
+    public bool HasColumnFilter
+    {
+        get
+        {
+            foreach (KeyValuePair<string, HashSet<string>> pair in this.columnFilters)
+            {
+                if (pair.Value.Count > 0)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    /// <summary>生成当前列头筛选的中文摘要，供日志与提示使用。</summary>
+    public string DescribeColumnFilters()
+    {
+        List<string> parts = new List<string>();
+        foreach (KeyValuePair<string, HashSet<string>> pair in this.columnFilters)
+        {
+            if (pair.Value.Count > 0)
+            {
+                parts.Add(pair.Key + "=[" + string.Join("/", pair.Value) + "]");
+            }
+        }
+        return parts.Count == 0 ? "无筛选" : string.Join("；", parts);
+    }
+
+    /// <summary>读取某一列当前勾选的筛选项标识（换行分隔）；无筛选时返回 null。</summary>
+    public string? GetColumnFilterSelection(string field)
+    {
+        if (string.IsNullOrWhiteSpace(field) || !this.columnFilters.TryGetValue(field, out HashSet<string>? selected)
+            || selected.Count == 0)
+        {
+            return null;
+        }
+        List<string> parts = new List<string>(selected);
+        parts.Sort(StringComparer.OrdinalIgnoreCase);
+        return string.Join("\n", parts);
+    }
+
+    /// <summary>设置某一列的临时筛选项：空集合表示清除该列筛选；立即重建可见列表。</summary>
+    public void SetColumnFilterOptions(string field, IReadOnlyCollection<string> optionIds)
+    {
+        if (string.IsNullOrWhiteSpace(field))
+        {
+            return;
+        }
+        if (optionIds == null || optionIds.Count == 0)
+        {
+            this.columnFilters.Remove(field);
+        }
+        else
+        {
+            HashSet<string> selected = new HashSet<string>(optionIds, StringComparer.OrdinalIgnoreCase);
+            this.columnFilters[field] = selected;
+        }
+        this.ApplyFilter();
+    }
+
+    /// <summary>清除全部列头临时筛选（刷新或切换目录时由加载流程调用）。</summary>
+    public void ClearColumnFilters(bool apply = true)
+    {
+        if (this.columnFilters.Count == 0)
+        {
+            return;
+        }
+        this.columnFilters.Clear();
+        if (apply)
+        {
+            this.ApplyFilter();
+        }
+    }
+
     /// <summary>界面绑定的条目列表（已经过排序与搜索过滤）。整表替换而非逐项增删，配合虚拟化保证大目录流畅。</summary>
     public IReadOnlyList<FileRow> VisibleRows
     {
@@ -183,10 +272,18 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
         set
         {
             this.columnWidths = value ?? string.Empty;
+            // 列宽拖动后改由列宽字符串决定行宽，清除布局阶段缓存的实测宽度
+            this.measuredContentRowWidth = -1.0;
             this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColumnWidths)));
             // 行内容总宽依赖列宽，列宽变化时同步通知行模板按新总宽收缩热区
             this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ContentRowWidth)));
         }
+    }
+
+    /// <summary>列宽是否处于按表头与可见行内容自适应模式；用户手动拖动后关闭，双击分隔线恢复。</summary>
+    public bool AutoFitColumns
+    {
+        get { return this.appSettings.FileColumnAutoFit; }
     }
 
     /// <summary>名称列是否显示。</summary>
@@ -260,6 +357,10 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
     {
         get
         {
+            if (this.measuredContentRowWidth > 0.0)
+            {
+                return this.measuredContentRowWidth;
+            }
             double total = 0.0;
             if (!string.IsNullOrEmpty(this.columnWidths))
             {
@@ -282,13 +383,22 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
             }
             return total;
         }
+        set
+        {
+            if (value > 0.0 && Math.Abs(value - this.measuredContentRowWidth) > 0.5)
+            {
+                this.measuredContentRowWidth = value;
+                this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ContentRowWidth)));
+            }
+        }
     }
 
     /// <summary>切换指定列的显示状态；隐藏列宽置 0，显示时恢复默认列宽。</summary>
     public void SetColumnVisible(string columnName, bool visible)
     {
         int columnIndex = Array.IndexOf(ColumnNames, columnName);
-        if (columnIndex < 0 || columnIndex < 2)
+        // 名称列是文件列表的必备列，任何设置入口都不能把它隐藏
+        if (columnIndex < 2 || (columnName == "Name" && !visible))
         {
             return;
         }
@@ -417,6 +527,10 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
 
     private bool IsColumnVisible(string columnName)
     {
+        if (columnName == "Name")
+        {
+            return true;
+        }
         return this.ReadVisibleColumns().Contains(columnName);
     }
 
@@ -741,13 +855,47 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
         }
     }
 
-    /// <summary>把拖动得到的全像素列宽应用到界面（表头与所有行同时生效）。</summary>
+    /// <summary>把拖动得到的全像素列宽应用到界面（表头与所有行同时生效），此后以用户拖动为准。</summary>
     /// <param name="widths">按列序号排列的列宽，单位像素。</param>
     public void ApplyColumnWidths(double[] widths)
     {
         this.ColumnWidths = ColumnResize.FormatWidths(widths);
         this.appSettings.FileColumnWidths = this.ColumnWidths;
+        this.SetColumnAutoFit(false, false);
         this.settingsStore?.Save(this.appSettings);
+    }
+
+    /// <summary>把按内容自适应计算得到的全像素列宽应用到界面，不关闭自适应模式。</summary>
+    /// <param name="widths">按列序号排列的列宽，单位像素。</param>
+    public void ApplyAutoFitWidths(double[] widths)
+    {
+        this.ColumnWidths = ColumnResize.FormatWidths(widths);
+        this.appSettings.FileColumnWidths = this.ColumnWidths;
+        this.settingsStore?.Save(this.appSettings);
+    }
+
+    /// <summary>切换列宽自适应模式并通知视图刷新。</summary>
+    /// <param name="enabled">是否启用。</param>
+    /// <param name="save">是否立即保存设置。</param>
+    public void SetColumnAutoFit(bool enabled, bool save)
+    {
+        if (this.appSettings.FileColumnAutoFit == enabled)
+        {
+            return;
+        }
+        this.appSettings.FileColumnAutoFit = enabled;
+        this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AutoFitColumns)));
+        if (save)
+        {
+            this.settingsStore?.Save(this.appSettings);
+        }
+    }
+
+    /// <summary>双击列分隔线或菜单触发：恢复按表头与当前可见行内容自适应列宽。</summary>
+    public void RestoreAutoFitColumnWidths()
+    {
+        this.SetColumnAutoFit(true, true);
+        UiLogger.Log("文件列表", "列宽恢复按内容自适应：结果=已关闭用户拖动列宽，按表头与可见行内容重新计算列宽");
     }
 
     /// <summary>拖动结束后记录一条包含视图名与全部列宽的纯中文日志。</summary>
@@ -901,6 +1049,45 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
         {
             string reason = "启动终端失败：" + error.Message;
             UiLogger.LogError("开发工具", "打开终端失败：目录=" + this.currentPath + " 程序=" + tools.TerminalPath, error);
+            return DevelopmentToolLaunchResult.Fail(reason);
+        }
+    }
+
+    /// <summary>在当前本地目录显式打开 Windows cmd 窗口（不受默认终端设置影响）。</summary>
+    public DevelopmentToolLaunchResult OpenCmd()
+    {
+        if (!this.CanOpenLocalDevelopmentTools)
+        {
+            const string reason = "Windows cmd 仅适用于已打开的本机文件夹；远程、压缩包和此电脑根视图不支持。";
+            UiLogger.Log("开发工具", "打开 Windows cmd 失败：当前目录=" + DescribeDirectory(this.currentPath) + " 原因=" + reason);
+            return DevelopmentToolLaunchResult.Fail(reason);
+        }
+
+        try
+        {
+            string cmdPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
+            if (!System.IO.File.Exists(cmdPath))
+            {
+                cmdPath = "cmd.exe";
+            }
+            ProcessStartInfo startInfo = new ProcessStartInfo
+            {
+                FileName = cmdPath,
+                WorkingDirectory = this.currentPath,
+                UseShellExecute = false,
+            };
+            // /K 保持命令提示符窗口打开；工作目录只通过 WorkingDirectory 单独传递，不拼接命令字符串
+            startInfo.ArgumentList.Add("/K");
+            Process? process = Process.Start(startInfo);
+            string message = "已在 Windows cmd 中打开：" + this.currentPath;
+            UiLogger.Log("开发工具", "打开 Windows cmd 成功：目录=" + this.currentPath + " 程序=" + cmdPath
+                + " 进程号=" + (process?.Id.ToString() ?? "未返回") + " 参数方式=独立参数列表，工作目录单独传递");
+            return DevelopmentToolLaunchResult.Ok(message, cmdPath);
+        }
+        catch (Exception error)
+        {
+            string reason = "启动 Windows cmd 失败：" + error.Message;
+            UiLogger.LogError("开发工具", "打开 Windows cmd 失败：目录=" + this.currentPath + " 程序=cmd.exe", error);
             return DevelopmentToolLaunchResult.Fail(reason);
         }
     }
@@ -2011,6 +2198,8 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
             this.forwardStack.Clear();
         }
 
+        // 临时筛选不跨刷新与目录切换保留：每次加载（F5 / 地址栏跳转 / 返回上一级）都恢复全显示
+        this.ClearColumnFilters(false);
         this.currentPath = path;
         this.title = GetTitleFor(path);
         this.CanGoBack = this.backStack.Count > 0;
@@ -2195,13 +2384,13 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
         List<FileRow> visible = new List<FileRow>();
         foreach (FileRow row in this.allRows)
         {
-            if (this.MatchesSearch(row))
+            if (this.MatchesSearch(row) && this.MatchesColumnFilters(row))
             {
                 visible.Add(row);
             }
         }
         this.VisibleRows = visible;
-        this.SummaryText = visible.Count + " 个项目";
+        this.SummaryText = visible.Count + " 个项目" + (this.HasColumnFilter ? "（已筛选）" : string.Empty);
     }
 
     /// <summary>判断条目是否命中搜索关键字。</summary>
@@ -2212,6 +2401,32 @@ public class FileTabViewModel : INotifyPropertyChanged, IColumnWidthViewModel, I
             return true;
         }
         return row.DisplayName.IndexOf(this.searchText, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    /// <summary>判断条目是否命中列头临时筛选：同列多选为或，跨列为且。</summary>
+    private bool MatchesColumnFilters(FileRow row)
+    {
+        foreach (KeyValuePair<string, HashSet<string>> pair in this.columnFilters)
+        {
+            if (pair.Value.Count == 0)
+            {
+                continue;
+            }
+            bool matched = false;
+            foreach (string optionId in pair.Value)
+            {
+                if (ColumnFilterOptions.Matches(row, pair.Key, optionId))
+                {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     /// <summary>根据路径计算标签标题：远程提供者的根路径用连接名，避免出现「本地磁盘 ()」。</summary>

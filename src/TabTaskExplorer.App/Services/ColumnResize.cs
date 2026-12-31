@@ -3,6 +3,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -23,6 +24,13 @@ public interface IColumnWidthViewModel
     void LogColumnWidths();
 }
 
+/// <summary>支持「双击列分隔线恢复按内容自适应列宽」的视图模型契约。</summary>
+public interface IColumnAutoFitViewModel
+{
+    /// <summary>恢复按表头与当前可见行内容自动调整列宽。</summary>
+    void RestoreAutoFitColumnWidths();
+}
+
 /// <summary>
 /// 表格列宽任意拖动行为：
 /// 表头网格用 Enabled 附加属性在加载后为每一列右边缘生成拖动条，
@@ -37,6 +45,15 @@ public class ColumnResize
 
     /// <summary>拖动条宽度，单位像素（向列边界左右各压住 3 像素）。</summary>
     private const double ThumbWidth = 6;
+
+    /// <summary>本次列宽拖动开始前的各列宽度快照，用于记录「起始列宽 → 结束列宽」。</summary>
+    private static double[]? dragStartWidths;
+
+    /// <summary>本次拖动过程中的累计列宽；逐次读取 ColumnDefinition.ActualWidth 会因布局取整把每列越拖越宽，故以累计数组为准。</summary>
+    private static double[]? dragWorkingWidths;
+
+    /// <summary>本次列宽拖动所作用的列序号（与右邻列此消彼长，末列只调整自身）。</summary>
+    private static int dragColumnIndex = -1;
 
     /// <summary>列宽字符串附加属性：形如 30,26,480,140,130,110；空值表示沿用界面文件里的默认列宽。</summary>
     public static readonly AttachedProperty<string> WidthsProperty =
@@ -192,13 +209,27 @@ public class ColumnResize
         {
             Thumb thumb = new Thumb();
             thumb.Width = ThumbWidth;
-            thumb.Margin = new Thickness(-3, 0, 0, 0);
-            thumb.HorizontalAlignment = HorizontalAlignment.Left;
+            // 拖动条压在「当前列右边缘」：与 OnThumbDragDelta 调整 widths[index] / widths[index+1] 的语义一致
+            thumb.Margin = new Thickness(0, 0, -3, 0);
+            thumb.HorizontalAlignment = HorizontalAlignment.Right;
             thumb.VerticalAlignment = VerticalAlignment.Stretch;
             thumb.ZIndex = 10;
+            // 显式提供透明模板：Avalonia 的 Thumb 若没有可视子树（或主题未提供模板）会被指针穿透，
+            // 列边界点击会落到下面的表头按钮/列表上；带透明背景的 Border 让拖动条稳定命中测试
+            thumb.Background = Avalonia.Media.Brushes.Transparent;
+            thumb.Template = new FuncControlTemplate<Thumb>((_, _) => new Border
+            {
+                Background = Avalonia.Media.Brushes.Transparent,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            });
+            thumb.IsHitTestVisible = true;
             thumb.Cursor = new Cursor(StandardCursorType.SizeWestEast);
             thumb.DragDelta += OnThumbDragDelta;
             thumb.DragCompleted += OnThumbDragCompleted;
+            thumb.DoubleTapped += OnThumbDoubleTapped;
+            thumb.PointerPressed += (_, _) => UiLogger.Log("界面交互", "表头列宽拖动条收到按下：列序号=" + (index + 1)
+                + " 所在视图模型=" + DescribeViewModel(header));
             Grid.SetColumn(thumb, index);
             header.Children.Add(thumb);
         }
@@ -231,12 +262,19 @@ public class ColumnResize
                 + " 表头列数=" + count + " 所在视图模型=" + DescribeViewModel(header));
             return;
         }
-        double[]? snapshot = ColumnResize.SnapshotWidths(header);
-        if (snapshot == null)
+        if (ColumnResize.dragWorkingWidths == null)
         {
-            return;
+            // 一次拖动只采样一次起始宽度，之后在此累计数组上叠加位移，避免布局取整累积误差
+            double[]? snapshot = ColumnResize.SnapshotWidths(header);
+            if (snapshot == null)
+            {
+                return;
+            }
+            ColumnResize.dragStartWidths = (double[])snapshot.Clone();
+            ColumnResize.dragWorkingWidths = (double[])snapshot.Clone();
+            ColumnResize.dragColumnIndex = index;
         }
-        double[] widths = snapshot;
+        double[] widths = (double[])ColumnResize.dragWorkingWidths.Clone();
         double delta = e.Vector.X;
         if (index == count - 1)
         {
@@ -274,6 +312,7 @@ public class ColumnResize
             widths[index] = newLeft;
             widths[index + 1] = newRight;
         }
+        ColumnResize.dragWorkingWidths = widths;
         ColumnResize.ApplyToViewModel(header, widths);
     }
 
@@ -302,6 +341,103 @@ public class ColumnResize
             return;
         }
         viewModel.LogColumnWidths();
+        ColumnResize.LogUserColumnResize(header, viewModel);
+    }
+
+    /// <summary>双击列分隔线：恢复按表头与当前可见行内容自适应列宽，并记录统一操作日志。</summary>
+    /// <param name="sender">列宽拖动条。</param>
+    /// <param name="e">双击事件信息（未使用）。</param>
+    private static void OnThumbDoubleTapped(object? sender, RoutedEventArgs e)
+    {
+        Thumb? thumb = sender as Thumb;
+        Grid? header = thumb?.Parent as Grid;
+        if (header == null)
+        {
+            return;
+        }
+        IColumnAutoFitViewModel? autoFit = header.DataContext as IColumnAutoFitViewModel;
+        if (autoFit == null)
+        {
+            return;
+        }
+        int index = thumb != null ? Grid.GetColumn(thumb) : -1;
+        string column = ColumnResize.DescribeColumn(header, index);
+        e.Handled = true;
+        autoFit.RestoreAutoFitColumnWidths();
+        UserActionLog.Success("双击列分隔线恢复自适应", "详细信息表头", column,
+            "已恢复按表头与可见行内容自动调整列宽",
+            "所在视图模型=" + DescribeViewModel(header));
+    }
+
+    /// <summary>
+    /// 记录一条「用户拖动表头列宽 → 程序同步表头与行」的统一响应日志：
+    /// 包含所拖列、起始列宽与结束列宽；原地拖动未产生变化时记为「未变化」，不刷重复日志。
+    /// </summary>
+    private static void LogUserColumnResize(Grid header, IColumnWidthViewModel viewModel)
+    {
+        double[]? start = ColumnResize.dragStartWidths;
+        double[]? end = ColumnResize.dragWorkingWidths;
+        int index = ColumnResize.dragColumnIndex;
+        ColumnResize.dragStartWidths = null;
+        ColumnResize.dragWorkingWidths = null;
+        ColumnResize.dragColumnIndex = -1;
+        if (end == null)
+        {
+            end = ColumnResize.SnapshotWidths(header);
+        }
+        if (start == null || end == null || start.Length != end.Length)
+        {
+            return;
+        }
+        string column = ColumnResize.DescribeColumn(header, index);
+        string[] startParts = new string[start.Length];
+        string[] endParts = new string[end.Length];
+        bool changed = false;
+        for (int i = 0; i < start.Length; i++)
+        {
+            startParts[i] = start[i].ToString("0.##", CultureInfo.InvariantCulture);
+            endParts[i] = end[i].ToString("0.##", CultureInfo.InvariantCulture);
+            if (Math.Abs(start[i] - end[i]) > 0.5)
+            {
+                changed = true;
+            }
+        }
+        string detail = "拖动列=" + column
+            + " 起始列宽=" + string.Join(",", startParts)
+            + " 结束列宽=" + string.Join(",", endParts)
+            + " 所在视图模型=" + DescribeViewModel(header);
+        if (!changed)
+        {
+            UserActionLog.NoChange("拖动表头列宽", "详细信息表头", column,
+                "列宽未发生变化，表头与行保持原样", detail);
+            return;
+        }
+        UserActionLog.Success("拖动表头列宽", "详细信息表头", column,
+            "已同步表头与所有行并保存到设置", detail);
+    }
+
+    /// <summary>读取某一列的表头文字（按钮 Tag 或文本块），便于日志定位拖动的是哪一列。</summary>
+    private static string DescribeColumn(Grid header, int index)
+    {
+        string? label = null;
+        foreach (Control child in header.Children)
+        {
+            if (Grid.GetColumn(child) != index)
+            {
+                continue;
+            }
+            if (child is Button button)
+            {
+                label = button.Tag as string ?? label;
+            }
+            if (child is TextBlock text && !string.IsNullOrEmpty(text.Text))
+            {
+                label = text.Text;
+            }
+        }
+        return string.IsNullOrEmpty(label)
+            ? "第" + (index + 1) + "列"
+            : "第" + (index + 1) + "列(" + label + ")";
     }
 
     /// <summary>读取表头各列的当前实际像素宽度；列未完成布局时记录日志并返回空。</summary>

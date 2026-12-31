@@ -244,6 +244,29 @@
       <Setter Property="Background" Value="{DynamicResource RowHoverBrush}"/>
     </Style>
 
+    <!-- ======== 详细信息视图：行高亮只画到最后一列右边缘 ========
+         列表项容器、悬停与选中背景全部透明，右侧无列的留白保持背景色；
+         实际悬停 / 选中 / 拖放高亮由行模板内 Border.row 按 ContentRowWidth 精确绘制，
+         右键留白仍由列表空白处菜单接管 -->
+    <Style Selector="ListBox.rowlist ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBox.rowlist ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBox.rowlist ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBox.rowlist ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBox.rowlist ListBoxItem.droptarget /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+
     <!-- 菜单项：指针已离开的旧项不再保留选中底色；键盘焦点项仍保留高亮，保证键盘导航可见 -->
     <Style Selector="MenuItem:selected:not(:pointerover):not(:focus) /template/ Border#PART_LayoutRoot">
       <Setter Property="Background" Value="Transparent"/>

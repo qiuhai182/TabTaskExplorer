@@ -6,6 +6,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace TabTaskExplorer.App.Services;
 
@@ -513,9 +515,17 @@ public static class UiLogger
         window.AddHandler(InputElement.TextInputEvent, UiLogger.OnTextInput, RoutingStrategies.Tunnel, true);
         // 滚轮在隧道阶段不拦，挂到冒泡末端并忽略已处理标记，用来判断滚轮是否到达窗口、是否被内层控件吞掉
         window.AddHandler(InputElement.PointerWheelChangedEvent, UiLogger.OnPointerWheelChanged, RoutingStrategies.Bubble, true);
+        // 只记录产生实际状态变化的滚轮（滚动位置变化或内层控件已处理），按控件节流
+        window.AddHandler(InputElement.PointerWheelChangedEvent, UiLogger.OnEffectiveWheelForUserActionLog, RoutingStrategies.Bubble, true);
         window.Opened += UiLogger.OnWindowOpened;
         window.Closed += UiLogger.OnWindowClosed;
     }
+
+    /// <summary>滚轮有效响应日志的最近写入时间（按控件去重，避免每像素刷爆日志）。</summary>
+    private static readonly Dictionary<string, DateTime> effectiveWheelLogTimes = new Dictionary<string, DateTime>();
+
+    /// <summary>同一控件滚轮有效响应日志的最小间隔毫秒数。</summary>
+    private const int EffectiveWheelLogIntervalMilliseconds = 400;
 
     /// <summary>窗口打开：记录窗口类型与标题，作为程序行为的起点。</summary>
     private static void OnWindowOpened(object? sender, EventArgs e)
@@ -611,6 +621,67 @@ public static class UiLogger
         UiLogger.LogDebug(LogCategories.Ui, "鼠标滚轮", "滚动增量=" + e.Delta.Y
             + " 来源=" + UiLogger.DescribeSource(e.Source)
             + " 是否已被内层控件处理=" + e.Handled);
+    }
+
+    /// <summary>
+    /// 有效滚轮日志：滚动位置真正变化或内层控件明确消费滚轮时才落一条「用户操作响应」，
+    /// 同一控件按 400 毫秒节流，不记录每一像素的中间滚动。
+    /// </summary>
+    private static void OnEffectiveWheelForUserActionLog(object? sender, PointerWheelEventArgs e)
+    {
+        string source = UiLogger.DescribeSource(e.Source);
+        double deltaY = e.Delta.Y;
+        Visual? visual = e.Source as Visual;
+        ScrollViewer? viewer = null;
+        while (visual != null)
+        {
+            if (visual is ScrollViewer found)
+            {
+                viewer = found;
+                break;
+            }
+            visual = visual.GetVisualParent() as Visual;
+        }
+        if (viewer != null)
+        {
+            Vector before = viewer.Offset;
+            string key = "scroll:" + viewer.GetHashCode().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Dispatcher.UIThread.Post(delegate ()
+            {
+                Vector after = viewer.Offset;
+                if (Math.Abs(after.Y - before.Y) <= 0.5 && Math.Abs(after.X - before.X) <= 0.5)
+                {
+                    return;
+                }
+                UiLogger.LogEffectiveWheel(key, "鼠标滚轮滚动", source,
+                    "滚动位置已变化", "滚动增量=" + deltaY.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+                    + " 原位置=(" + Math.Round(before.X) + "," + Math.Round(before.Y) + ")"
+                    + " 新位置=(" + Math.Round(after.X) + "," + Math.Round(after.Y) + ")");
+            });
+            return;
+        }
+        if (e.Handled)
+        {
+            UiLogger.LogEffectiveWheel("handled:" + source, "鼠标滚轮交互", source,
+                "内层控件已响应滚轮（缩放、切换选项或层级）",
+                "滚动增量=" + deltaY.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+        }
+    }
+
+    /// <summary>带节流的有效滚轮响应日志写入。</summary>
+    private static void LogEffectiveWheel(string key, string operation, string view, string response, string detail)
+    {
+        DateTime now = DateTime.UtcNow;
+        lock (UiLogger.effectiveWheelLogTimes)
+        {
+            if (UiLogger.effectiveWheelLogTimes.TryGetValue(key, out DateTime last)
+                && (now - last).TotalMilliseconds < UiLogger.EffectiveWheelLogIntervalMilliseconds)
+            {
+                return;
+            }
+            UiLogger.effectiveWheelLogTimes[key] = now;
+        }
+        UserActionLog.Success(operation, view, "滚轮", response, detail);
     }
 
     private static void LogPointer(object? sender, PointerEventArgs e, string action)

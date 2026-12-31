@@ -18,6 +18,7 @@ using TabTaskExplorer.Kernel.Media;
 using TabTaskExplorer.Kernel.Models;
 using TabTaskExplorer.Kernel.Services;
 using TabTaskExplorer.Kernel.Storage;
+using TabTaskExplorer.Platform.Windows;
 
 namespace TabTaskExplorer.App.ViewModels;
 
@@ -55,6 +56,9 @@ public class BrowserBookmarkItemViewModel
     /// <summary>文件夹标识。</summary>
     public string FolderId { get; set; } = string.Empty;
 
+    /// <summary>网页书签标识（文件夹为空；用于拖动排序后持久化写回书签库）。</summary>
+    public string BookmarkId { get; set; } = string.Empty;
+
     /// <summary>子项（文件夹展开菜单使用）。</summary>
     public ObservableCollection<BrowserBookmarkItemViewModel> Children { get; } = new ObservableCollection<BrowserBookmarkItemViewModel>();
 }
@@ -86,6 +90,8 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
     private bool showBookmarkBar = true;
     private bool showTopWhiteStrip = false;
     private bool isIdeMode;
+    /// <summary>每个标签页独立记忆的 IDE / 文件夹模式临时状态；没有记录时使用设置里的默认模式。</summary>
+    private readonly Dictionary<object, bool> tabIdeModeOverrides = new Dictionary<object, bool>(ReferenceEqualityComparer.Instance);
     private List<string>? clipboardPaths;
     private bool clipboardIsCut;
     private bool canPasteFromClipboard;
@@ -193,17 +199,34 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         get { return !this.isIdeMode; }
     }
 
+    /// <summary>设置中的默认打开模式是否为 IDE 模式（只作为新标签的初始模式，切换标签不修改它）。</summary>
+    public bool DefaultModeIsIde
+    {
+        get { return string.Equals(this.Settings.DefaultOpenMode, "Ide", StringComparison.OrdinalIgnoreCase); }
+    }
+
+    /// <summary>当前标签是否允许 IDE / 文件夹模式切换：浏览器标签有自己的网页/阅读模式，不显示该切换。</summary>
+    public bool IsIdeToggleAvailable
+    {
+        get { return !(this.selectedTab is LocationTabViewModel location && location.IsWebMode); }
+    }
+
     /// <summary>全部打开的标签页（可能是文件标签或任务看板）。</summary>
     public ObservableCollection<object> Tabs { get; } = new ObservableCollection<object>();
 
     /// <summary>主窗口引用：供错误提示弹窗作为所有者使用。</summary>
     public Window? OwnerWindow { get; set; }
 
-    /// <summary>侧边栏：快捷访问（用户固定）。</summary>
+    /// <summary>书签栏：用户在本程序中收藏的固定路径（持久化到 settings.json）。</summary>
     public ObservableCollection<QuickAccessItem> QuickAccessItems { get; } = new ObservableCollection<QuickAccessItem>();
+
+    /// <summary>侧边栏：Windows 系统真实「快速访问」中用户固定的文件夹（随系统变化刷新）。</summary>
+    public ObservableCollection<QuickAccessItem> SystemQuickAccessItems { get; } = new ObservableCollection<QuickAccessItem>();
 
     /// <summary>侧边栏：此电脑（磁盘与用户文件夹）。</summary>
     public ObservableCollection<QuickAccessItem> ThisPcItems { get; } = new ObservableCollection<QuickAccessItem>();
+
+    private WindowsQuickAccessService? systemQuickAccessService;
 
     private bool hasNoBookmarks = true;
 
@@ -265,6 +288,8 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
                     newStartupTab.OnActivated();
                 }
             }
+            // 按每个标签页独立记忆的临时模式恢复 IDE / 文件夹模式；新标签采用设置里的默认模式
+            this.ApplyIdeModeForSelectedTab();
             this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedTab)));
         }
     }
@@ -334,24 +359,16 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         this.InitializeBrowserServices(services);
         this.FillThisPcItems();
         this.FillQuickAccessItems();
+        this.RefreshSystemQuickAccess();
         this.RefreshBrowserBookmarks();
         this.SyncViewSettings();
         this.ApplySavedTheme();
 
-        // 恢复上次关闭的标签页（需在设置中开启）：优先使用结构化位置，旧字段 OpenTabPaths 作为回退
-        if (this.Settings.RestoreLastTabs && this.Settings.OpenTabLocations.Count > 0)
+        // 正常退出后重启：恢复上次关闭时的全部标签页（按原顺序，含路径、URL、其它类型及 IDE / 文件夹模式）
+        List<BrowserSessionLocation> session = this.Settings.OpenTabLocations;
+        if (session.Count > 0)
         {
-            foreach (BrowserSessionLocation location in this.Settings.OpenTabLocations)
-            {
-                if (location.IsUrl)
-                {
-                    this.AddWebTab(location.Value);
-                }
-                else
-                {
-                    this.AddTab(location.Value);
-                }
-            }
+            this.RestoreSessionTabs(session);
         }
         else if (this.Settings.RestoreLastTabs && this.Settings.OpenTabPaths.Count > 0)
         {
@@ -365,12 +382,188 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
             this.AddTab(string.Empty);
         }
 
-        // 按「默认打开模式」决定启动时进入 IDE 模式还是资源管理器模式
-        if (string.Equals(this.Settings.DefaultOpenMode, "Ide", StringComparison.OrdinalIgnoreCase))
+        // 恢复固定标签页（地址/类型、固定状态与上次切换后的 IDE / 文件夹模式）
+        this.RestorePinnedTabs();
+
+        // 恢复上次关闭时的活动标签；越界时沿用当前选中标签
+        if (this.Settings.ActiveTabIndex >= 0 && this.Settings.ActiveTabIndex < this.Tabs.Count)
         {
-            this.EnterIdeMode();
+            this.SelectedTab = this.Tabs[this.Settings.ActiveTabIndex];
         }
+
+        // 启动模式：优先沿用当前标签记忆的模式，否则按设置里的默认打开模式
+        if (this.SelectedTab != null && this.GetTabIdeMode(this.SelectedTab))
+        {
+            this.EnterIdeMode(false);
+        }
+        else if (string.Equals(this.Settings.DefaultOpenMode, "Ide", StringComparison.OrdinalIgnoreCase))
+        {
+            this.EnterIdeMode(false);
+        }
+        this.AttachIdeStatePersistence();
         this.StartClipboardAvailabilityWatcher();
+    }
+
+    /// <summary>
+    /// 重启后恢复固定标签页：地址/类型与固定状态均保留，并沿用各标签上次切换后的 IDE / 文件夹模式。
+    /// 固定标签统一置于标签栏最前，并保持设置中保存的固定顺序。
+    /// </summary>
+    private void RestorePinnedTabs()
+    {
+        List<BrowserSessionLocation> pinned = this.Settings.PinnedTabs;
+        if (pinned == null || pinned.Count == 0)
+        {
+            return;
+        }
+        List<object> restoredOrder = new List<object>();
+        foreach (BrowserSessionLocation location in pinned)
+        {
+            if (location == null || string.IsNullOrWhiteSpace(location.Value))
+            {
+                continue;
+            }
+            object? tab = null;
+            foreach (object candidate in this.Tabs)
+            {
+                if (candidate is not LocationTabViewModel existing)
+                {
+                    continue;
+                }
+                BrowserSessionLocation existingLocation = existing.CurrentSessionLocation;
+                if (string.Equals(existingLocation.Kind, location.Kind, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(existingLocation.Value, location.Value, StringComparison.OrdinalIgnoreCase))
+                {
+                    tab = existing;
+                    break;
+                }
+            }
+            if (tab == null)
+            {
+                if (location.IsUrl)
+                {
+                    this.AddWebTab(location.Value);
+                    tab = this.SelectedTab;
+                }
+                else
+                {
+                    this.AddTab(location.Value);
+                    tab = this.SelectedTab;
+                }
+            }
+            if (tab == null)
+            {
+                continue;
+            }
+            if (tab is FileTabViewModel fileTab)
+            {
+                fileTab.IsPinned = true;
+            }
+            this.tabIdeModeOverrides[tab] = location.IdeMode;
+            restoredOrder.Add(tab);
+        }
+        foreach (object candidate in this.Tabs)
+        {
+            if (!restoredOrder.Contains(candidate))
+            {
+                restoredOrder.Add(candidate);
+            }
+        }
+        object? previouslySelected = this.selectedTab;
+        for (int index = 0; index < restoredOrder.Count; index++)
+        {
+            int current = this.Tabs.IndexOf(restoredOrder[index]);
+            if (current >= 0 && current != index)
+            {
+                this.Tabs.Move(current, index);
+            }
+        }
+        // ObservableCollection.Move 会先删后加，可能让 TabStrip 的 SelectedItem 变空；重排完成后恢复选中项
+        if (previouslySelected != null && this.Tabs.Contains(previouslySelected))
+        {
+            this.SelectedTab = previouslySelected;
+        }
+        UiLogger.Log("程序行为", "固定标签页恢复完成：数量=" + restoredOrder.Count
+            + " 已沿用各标签上次切换后的 IDE / 文件夹模式");
+    }
+
+    /// <summary>
+    /// 按上次正常退出时保存的原顺序恢复全部标签页：
+    /// 文件夹恢复原路径，网页恢复原 URL，其它类型按类型与保存的状态重建；
+    /// 每个标签同时恢复固定状态与上次切换后的 IDE / 文件夹临时模式（不修改默认模式设置）。
+    /// </summary>
+    private void RestoreSessionTabs(List<BrowserSessionLocation> session)
+    {
+        int restored = 0;
+        foreach (BrowserSessionLocation location in session)
+        {
+            if (location == null)
+            {
+                continue;
+            }
+            object? tab = this.RestoreSessionTab(location);
+            if (tab == null)
+            {
+                continue;
+            }
+            restored++;
+            if (tab is FileTabViewModel fileTab)
+            {
+                fileTab.IsPinned = location.IsPinned;
+                this.tabIdeModeOverrides[tab] = location.IdeMode;
+            }
+        }
+        UiLogger.Log("程序行为", "会话标签页恢复完成：保存数=" + session.Count
+            + " 实际恢复数=" + restored
+            + " 已按原顺序恢复路径/URL/其它类型及每标签 IDE 模式与固定状态");
+    }
+
+    /// <summary>按一条会话记录重建单个标签页；返回新建或复用的标签对象。</summary>
+    private object? RestoreSessionTab(BrowserSessionLocation location)
+    {
+        string type = string.IsNullOrWhiteSpace(location.TabType)
+            ? (location.IsUrl ? "web" : "folder")
+            : location.TabType!.Trim();
+        if (type == "web" || location.IsUrl)
+        {
+            this.AddWebTab(location.Value);
+            return this.SelectedTab;
+        }
+        if (type == "folder" || location.IsPath)
+        {
+            this.AddTab(location.Value);
+            return this.SelectedTab;
+        }
+        if (type == TabKinds.Compare)
+        {
+            return this.OpenCompareTab(location.Value, location.Value2);
+        }
+        if (type == TabKinds.Media)
+        {
+            MediaKind kind = MediaKind.Unknown;
+            if (Enum.TryParse(location.Value2, true, out MediaKind parsed))
+            {
+                kind = parsed;
+            }
+            if (kind == MediaKind.Unknown && !string.IsNullOrWhiteSpace(location.Value))
+            {
+                kind = MediaFormatCatalog.Classify(location.Value);
+            }
+            if (!string.IsNullOrWhiteSpace(location.Value))
+            {
+                this.OpenMediaTab(location.Value, kind);
+                return this.SelectedTab;
+            }
+            return null;
+        }
+        if (type == "remote-folder" || type == "terminal" || type == "editor" || type == "transfer")
+        {
+            // 远程终端/在线编辑器/传输队列需要服务端实时连接与凭据，启动时不做无提示自动重连
+            UiLogger.Log("程序行为", "会话恢复跳过依赖远程连接的标签：类型=" + type
+                + " 连接=" + location.Value2 + " 结果=需用户重新发起连接");
+            return null;
+        }
+        this.OpenView(type);
+        return this.SelectedTab;
     }
 
     /// <summary>
@@ -389,6 +582,7 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         this.InitializeBrowserServices(services);
         this.FillThisPcItems();
         this.FillQuickAccessItems();
+        this.RefreshSystemQuickAccess();
         this.RefreshBrowserBookmarks();
         this.SyncViewSettings();
         this.ApplySavedTheme();
@@ -396,27 +590,45 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         UiLogger.Log("程序行为", "新窗口视图模型创建：共享设置对象、不恢复会话标签、资源管理器模式");
     }
 
-    /// <summary>两种模式一键切换。</summary>
+    /// <summary>两种模式一键切换：仅临时改变当前标签页的模式，不修改设置里的默认模式。</summary>
     public void ToggleIdeMode()
     {
-        if (this.IsIdeMode)
+        if (!this.IsIdeToggleAvailable)
         {
-            this.ExitIdeMode();
+            UiLogger.Log("程序行为", "IDE 模式切换跳过：浏览器标签使用网页/阅读模式，不切换 IDE 模式");
+            return;
+        }
+        bool target = !this.IsIdeMode;
+        this.SetTabIdeModeOverride(this.selectedTab, target);
+        if (target)
+        {
+            this.EnterIdeMode(false);
         }
         else
         {
-            this.EnterIdeMode();
+            this.ExitIdeMode(false);
         }
+        this.SavePinnedTabs();
+        UserActionLog.Success("切换 IDE 模式", "标签页", this.DescribeTabModeTarget(),
+            target ? "已切换到 IDE 模式（仅作用于当前标签）" : "已切换到文件夹模式（仅作用于当前标签）",
+            "默认模式=" + (this.DefaultModeIsIde ? "IDE 模式" : "文件夹模式") + " 未修改");
     }
 
     /// <summary>
     /// 进入 IDE 模式：以当前文件标签所在目录（本机或远程）作为工作区，保留资源管理器标签会话。
     /// </summary>
-    public void EnterIdeMode()
+    /// <param name="recordTabState">是否把本次切换记为当前标签的临时模式（启动恢复时为 false）。</param>
+    public void EnterIdeMode(bool recordTabState = true)
     {
+        if (recordTabState)
+        {
+            this.SetTabIdeModeOverride(this.selectedTab, true);
+        }
+        this.SaveIdeFolderState();
         this.IsIdeMode = true;
         string root = this.ResolveIdeWorkspaceRoot(out IFileSystemProvider provider, out IFileContentAccess? contentAccess, out string connectionName);
         this.IdeShell.SetWorkspace(root, provider, contentAccess, connectionName);
+        this.RestoreIdeFolderStateForWorkspace(root, contentAccess, connectionName);
         UiLogger.Log("程序行为", "切换到 IDE 模式：工作区=" + (string.IsNullOrEmpty(root) ? "无" : root) + " 连接=" + (string.IsNullOrEmpty(connectionName) ? "本机" : connectionName));
         if (!string.IsNullOrEmpty(root))
         {
@@ -426,10 +638,172 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
     }
 
     /// <summary>退出 IDE 模式，回到资源管理器模式（标签会话保持不变）。</summary>
-    public void ExitIdeMode()
+    /// <param name="recordTabState">是否把本次切换记为当前标签的临时模式。</param>
+    public void ExitIdeMode(bool recordTabState = true)
     {
+        this.SaveIdeFolderState();
+        if (recordTabState)
+        {
+            this.SetTabIdeModeOverride(this.selectedTab, false);
+        }
         this.IsIdeMode = false;
         UiLogger.Log("程序行为", "退出 IDE 模式：回到资源管理器模式");
+    }
+
+    /// <summary>订阅 IDE 外壳状态变化，把打开的文件、顺序与视图状态按目录持久化。</summary>
+    private void AttachIdeStatePersistence()
+    {
+        this.IdeShell.Editors.CollectionChanged += delegate (object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+        {
+            if (this.IsIdeMode) { this.SaveIdeFolderState(); }
+        };
+        this.IdeShell.PropertyChanged += delegate (object? sender, PropertyChangedEventArgs e)
+        {
+            if (this.IsIdeMode && (e.PropertyName == nameof(IdeShellViewModel.SelectedEditor)
+                || e.PropertyName == nameof(IdeShellViewModel.ShowFindPanel)
+                || e.PropertyName == nameof(IdeShellViewModel.FindText)))
+            {
+                this.SaveIdeFolderState();
+            }
+        };
+    }
+
+    /// <summary>采集当前工作区的 IDE 状态并写入设置（按文件夹路径维度，只保留本机目录）。</summary>
+    private void SaveIdeFolderState()
+    {
+        string root = this.IdeShell.WorkspaceRoot;
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+        {
+            return;
+        }
+        IdeFolderState captured = this.IdeShell.CaptureState();
+        List<IdeFolderState> states = this.Settings.IdeFolderStates;
+        if (states == null)
+        {
+            states = new List<IdeFolderState>();
+            this.Settings.IdeFolderStates = states;
+        }
+        IdeFolderState? existing = null;
+        foreach (IdeFolderState candidate in states)
+        {
+            if (string.Equals(candidate.FolderPath, captured.FolderPath, StringComparison.OrdinalIgnoreCase))
+            {
+                existing = candidate;
+                break;
+            }
+        }
+        if (existing != null)
+        {
+            states.Remove(existing);
+        }
+        states.Insert(0, captured);
+        // 限制持久化数量与单个目录的文件数，避免 settings.json 无限膨胀
+        while (states.Count > 50)
+        {
+            states.RemoveAt(states.Count - 1);
+        }
+        if (captured.OpenFiles.Count > 100)
+        {
+            captured.OpenFiles.RemoveRange(100, captured.OpenFiles.Count - 100);
+        }
+        this.settingsStore.Save(this.Settings);
+    }
+
+    /// <summary>进入某目录的 IDE 模式时，按文件夹路径恢复上次打开的文件、顺序与视图状态。</summary>
+    private void RestoreIdeFolderStateForWorkspace(string root, IFileContentAccess? contentAccess, string connectionName)
+    {
+        if (contentAccess != null || string.IsNullOrWhiteSpace(root))
+        {
+            return;
+        }
+        IdeFolderState? state = null;
+        foreach (IdeFolderState candidate in this.Settings.IdeFolderStates)
+        {
+            if (string.Equals(candidate.FolderPath, root, StringComparison.OrdinalIgnoreCase))
+            {
+                state = candidate;
+                break;
+            }
+        }
+        if (state != null)
+        {
+            this.IdeShell.RestoreState(state);
+        }
+    }
+
+    /// <summary>记录某个标签的 IDE / 文件夹临时模式；不写入默认模式设置。</summary>
+    private void SetTabIdeModeOverride(object? tab, bool ideMode)
+    {
+        if (tab == null || !this.IsIdeToggleAvailable)
+        {
+            return;
+        }
+        this.tabIdeModeOverrides[tab] = ideMode;
+    }
+
+    /// <summary>读取某个标签的 IDE / 文件夹临时模式，未记录时回退到设置中的默认模式。</summary>
+    private bool GetTabIdeMode(object? tab)
+    {
+        if (tab != null && this.tabIdeModeOverrides.TryGetValue(tab, out bool remembered))
+        {
+            return remembered;
+        }
+        return this.DefaultModeIsIde;
+    }
+
+    /// <summary>切换标签时按该标签的记忆模式恢复 IDE / 文件夹状态；浏览器标签强制回到文件夹视图。</summary>
+    private void ApplyIdeModeForSelectedTab()
+    {
+        object? tab = this.selectedTab;
+        this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsIdeToggleAvailable)));
+        if (tab == null)
+        {
+            return;
+        }
+        bool target = this.IsIdeToggleAvailable && this.GetTabIdeMode(tab);
+        if (target == this.isIdeMode)
+        {
+            if (target)
+            {
+                // 已在 IDE 模式时，仅在工作区目录确实变化后才切换并恢复对应目录的 IDE 状态
+                string root = this.ResolveIdeWorkspaceRoot(out IFileSystemProvider provider, out IFileContentAccess? contentAccess, out string connectionName);
+                if (!string.Equals(root, this.IdeShell.WorkspaceRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    this.SaveIdeFolderState();
+                    this.IdeShell.SetWorkspace(root, provider, contentAccess, connectionName);
+                    this.RestoreIdeFolderStateForWorkspace(root, contentAccess, connectionName);
+                }
+            }
+            return;
+        }
+        if (target)
+        {
+            this.EnterIdeMode(false);
+        }
+        else
+        {
+            this.ExitIdeMode(false);
+        }
+    }
+
+    /// <summary>标签在网页/文件模式间切换后刷新 IDE 切换按钮的可见性。</summary>
+    public void RefreshIdeToggleAvailability()
+    {
+        this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsIdeToggleAvailable)));
+        if (!this.IsIdeToggleAvailable && this.isIdeMode)
+        {
+            this.ExitIdeMode(false);
+        }
+    }
+
+    /// <summary>生成日志中当前标签的可读名称。</summary>
+    private string DescribeTabModeTarget()
+    {
+        if (this.selectedTab is LocationTabViewModel location)
+        {
+            return location.IsWebMode ? "网页标签" : "路径=" + (string.IsNullOrEmpty(location.CurrentPath) ? "此电脑" : location.CurrentPath);
+        }
+        return this.selectedTab == null ? "无标签" : this.selectedTab.GetType().Name;
     }
 
     /// <summary>
@@ -1876,7 +2250,7 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
     /// <summary>
     /// 把标签移入本窗口（拖出创建的新窗口接收用）：重新订阅事件并选中该标签，标签全程不被关闭。
     /// </summary>
-    public void AttachTab(object tab)
+    public void AttachTab(object tab, int index = -1)
     {
         string locationText = "非文件标签";
         FileTabViewModel? fileTab = tab as FileTabViewModel;
@@ -1887,9 +2261,16 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
             fileTab.MediaOpenRequested += this.OnMediaOpenRequested;
             locationText = fileTab.CurrentPath;
         }
-        this.Tabs.Add(tab);
+        if (index < 0 || index > this.Tabs.Count)
+        {
+            this.Tabs.Add(tab);
+        }
+        else
+        {
+            this.Tabs.Insert(index, tab);
+        }
         this.SelectedTab = tab;
-        UiLogger.Log("程序行为", "标签移入本窗口：路径=" + locationText + " 本窗口标签总数=" + this.Tabs.Count);
+        UiLogger.Log("程序行为", "标签移入本窗口：路径=" + locationText + " 插入序号=" + index + " 本窗口标签总数=" + this.Tabs.Count);
     }
 
     /// <summary>按方向切换标签：1 向后，-1 向前。</summary>
@@ -1942,18 +2323,108 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         this.SelectedTab = keep;
     }
 
+    /// <summary>
+    /// 按标签右键菜单的区间批量关闭标签：All / Left / Right / Others 对任意标签类型一视同仁，
+    /// 关闭后正确切换活动标签；关闭全部时保留一个「此电脑」必要标签，避免窗口无标签可用。
+    /// 固定标签是否可关沿用现有约定（不额外豁免），保证菜单行为在所有标签上一致。
+    /// </summary>
+    /// <param name="anchor">右键触发的标签对象。</param>
+    /// <param name="range">关闭区间：All、Left、Right、Others。</param>
+    /// <returns>本次实际关闭的标签数量。</returns>
+    public int CloseTabsInRange(object anchor, string range)
+    {
+        List<object> snapshot = new List<object>(this.Tabs);
+        int anchorIndex = snapshot.IndexOf(anchor);
+        if (anchorIndex < 0)
+        {
+            anchorIndex = snapshot.IndexOf(this.SelectedTab);
+        }
+        if (anchorIndex < 0)
+        {
+            return 0;
+        }
+        List<object> targets = new List<object>();
+        for (int index = 0; index < snapshot.Count; index++)
+        {
+            bool selected = range == "All"
+                || (range == "Left" && index < anchorIndex)
+                || (range == "Right" && index > anchorIndex)
+                || (range == "Others" && index != anchorIndex);
+            if (selected)
+            {
+                targets.Add(snapshot[index]);
+            }
+        }
+        foreach (object tab in targets)
+        {
+            this.CloseTab(tab);
+        }
+        if (range == "All" && this.Tabs.Count == 0)
+        {
+            this.AddTab(string.Empty);
+        }
+        else if (range != "All" && this.Tabs.Contains(anchor))
+        {
+            this.SelectedTab = anchor;
+        }
+        UiLogger.Log("程序行为", "标签右键批量关闭：区间=" + range
+            + " 右键标签序号=" + anchorIndex + " 实际关闭数=" + targets.Count
+            + " 剩余标签数=" + this.Tabs.Count
+            + " 当前选中标签=" + (this.SelectedTab == null ? "无" : this.SelectedTab.GetType().Name));
+        return targets.Count;
+    }
+
     /// <summary>切换标签固定状态：固定后移动到标签条最前。</summary>
     public void TogglePinTab(FileTabViewModel tab)
     {
         tab.IsPinned = !tab.IsPinned;
         int index = this.Tabs.IndexOf(tab);
-        if (index >= 0)
+        if (index > 0 && tab.IsPinned)
         {
-            if (tab.IsPinned)
+            this.Tabs.Move(index, 0);
+            // Move 在单标签或当前选中标签上会让 TabStrip.SelectedItem 临时变空，必须显式恢复
+            this.SelectedTab = tab;
+        }
+        this.SavePinnedTabs();
+        UiLogger.Log("配置更改", "标签固定状态切换：标签=" + this.DescribeTabModeTarget()
+            + " 固定=" + tab.IsPinned + " 结果=已持久化到设置");
+    }
+
+    /// <summary>持久化全部窗口中的固定标签页：地址/类型、固定顺序与上次切换后的 IDE / 文件夹模式。</summary>
+    public void SavePinnedTabs()
+    {
+        List<BrowserSessionLocation> pinned = new List<BrowserSessionLocation>();
+        foreach (Views.MainWindow window in WindowRegistry.GetAllWindows())
+        {
+            if (!(window.DataContext is MainWindowViewModel viewModel))
             {
-                this.Tabs.Move(index, 0);
+                continue;
+            }
+            foreach (object tab in viewModel.Tabs)
+            {
+                if (tab is not FileTabViewModel fileTab || !fileTab.IsPinned)
+                {
+                    continue;
+                }
+                BrowserSessionLocation location;
+                if (tab is LocationTabViewModel locationTab)
+                {
+                    location = locationTab.CurrentSessionLocation;
+                }
+                else
+                {
+                    location = new BrowserSessionLocation
+                    {
+                        Kind = BrowserSessionKinds.Path,
+                        Value = fileTab.CurrentPath,
+                    };
+                }
+                location.IdeMode = viewModel.GetTabIdeMode(tab);
+                pinned.Add(location);
             }
         }
+        this.Settings.PinnedTabs = pinned;
+        this.settingsStore.Save(this.Settings);
     }
 
     /// <summary>把当前文件标签页路径固定到快捷访问。</summary>
@@ -1993,6 +2464,105 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         this.settingsStore.Save(this.Settings);
         UiLogger.Log("配置更改", "快捷访问：取消固定路径=" + path + " 当前固定数量=" + this.Settings.PinnedPaths.Count);
         this.FillQuickAccessItems();
+    }
+
+    /// <summary>拖动调整收藏栏（快捷访问固定项）顺序，并把新顺序持久化到 settings.json 的 PinnedPaths。</summary>
+    public void ReorderQuickAccessItem(int fromIndex, int toIndex)
+    {
+        List<string> paths = this.Settings.PinnedPaths;
+        if (fromIndex < 0 || fromIndex >= paths.Count || toIndex < 0 || toIndex >= paths.Count || fromIndex == toIndex)
+        {
+            return;
+        }
+        string moved = paths[fromIndex];
+        paths.RemoveAt(fromIndex);
+        paths.Insert(toIndex, moved);
+        this.settingsStore.Save(this.Settings);
+        this.FillQuickAccessItems();
+        UiLogger.Log("配置更改", "收藏栏拖动排序：条目=" + moved + " 起始序号=" + fromIndex
+            + " 目标序号=" + toIndex + " 结果=已保存到设置");
+    }
+
+    /// <summary>
+    /// 拖动调整网页书签栏根级顺序：按目标位置重排同类别（文件夹或书签）的 Order 并写回 browser-bookmarks.json。
+    /// UI 中文件夹与书签分开显示，因此仅在同类别内换位，避免两类 Order 编号相互覆盖。
+    /// toIndex 为移除拖动项后书签栏中的插入序号。
+    /// </summary>
+    public void ReorderWebBookmarkItem(int fromIndex, int toIndex)
+    {
+        if (fromIndex < 0 || fromIndex >= this.BrowserBookmarkBarItems.Count)
+        {
+            return;
+        }
+        BrowserBookmarkItemViewModel moved = this.BrowserBookmarkBarItems[fromIndex];
+        bool isFolder = moved.IsFolder;
+        List<BrowserBookmarkItemViewModel> reduced = new List<BrowserBookmarkItemViewModel>();
+        for (int index = 0; index < this.BrowserBookmarkBarItems.Count; index++)
+        {
+            if (index != fromIndex)
+            {
+                reduced.Add(this.BrowserBookmarkBarItems[index]);
+            }
+        }
+        int insertAt = Math.Max(0, Math.Min(toIndex, reduced.Count));
+        int targetCategoryIndex = 0;
+        List<string> orderedIds = new List<string>();
+        for (int index = 0; index < reduced.Count; index++)
+        {
+            BrowserBookmarkItemViewModel item = reduced[index];
+            if (item.IsFolder == isFolder)
+            {
+                if (index < insertAt)
+                {
+                    targetCategoryIndex++;
+                }
+                orderedIds.Add(isFolder ? item.FolderId : item.BookmarkId);
+            }
+        }
+        string movedId = isFolder ? moved.FolderId : moved.BookmarkId;
+        if (string.IsNullOrEmpty(movedId) || targetCategoryIndex < 0
+            || (targetCategoryIndex < orderedIds.Count
+                && string.Equals(orderedIds[targetCategoryIndex], movedId, StringComparison.Ordinal)))
+        {
+            return;
+        }
+        orderedIds.Insert(targetCategoryIndex, movedId);
+
+        BrowserBookmarkLibrary library = this.browserBookmarkStore.Load();
+        if (isFolder)
+        {
+            Dictionary<string, BrowserBookmarkFolder> byId = new Dictionary<string, BrowserBookmarkFolder>(StringComparer.Ordinal);
+            foreach (BrowserBookmarkFolder folder in library.Folders)
+            {
+                byId[folder.Id] = folder;
+            }
+            for (int order = 0; order < orderedIds.Count; order++)
+            {
+                if (byId.TryGetValue(orderedIds[order], out BrowserBookmarkFolder? folder))
+                {
+                    folder.Order = order;
+                }
+            }
+        }
+        else
+        {
+            Dictionary<string, BrowserBookmark> byId = new Dictionary<string, BrowserBookmark>(StringComparer.Ordinal);
+            foreach (BrowserBookmark bookmark in library.Bookmarks)
+            {
+                byId[bookmark.Id] = bookmark;
+            }
+            for (int order = 0; order < orderedIds.Count; order++)
+            {
+                if (byId.TryGetValue(orderedIds[order], out BrowserBookmark? bookmark))
+                {
+                    bookmark.Order = order;
+                }
+            }
+        }
+        this.browserBookmarkStore.Save(library);
+        this.RefreshBrowserBookmarks();
+        UiLogger.Log("配置更改", "网页书签栏拖动排序：条目=" + moved.Name + " 起始序号=" + fromIndex
+            + " 目标序号=" + toIndex + " 结果=已保存到书签库");
     }
 
     /// <summary>把勾选的条目放入剪贴板（复制模式）。</summary>
@@ -2714,50 +3284,115 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         }
     }
 
-    /// <summary>保存全部窗口打开的标签页位置（目录与网页混合；旧 OpenTabPaths 继续写目录以兼容旧版本）。</summary>
+    /// <summary>保存全部窗口打开的标签页（按原顺序：路径、URL、其它类型、IDE/folder 模式与活动标签）；旧 OpenTabPaths 继续写目录以兼容旧版本。</summary>
     public void SaveOpenTabs()
     {
         this.Settings.OpenTabPaths.Clear();
         this.Settings.OpenTabLocations.Clear();
+        int activeIndex = -1;
         foreach (Views.MainWindow window in WindowRegistry.GetAllWindows())
         {
             if (!(window.DataContext is MainWindowViewModel viewModel))
             {
                 continue;
             }
-            foreach (object tab in viewModel.Tabs)
+            for (int index = 0; index < viewModel.Tabs.Count; index++)
             {
-                if (tab is LocationTabViewModel locationTab)
+                object tab = viewModel.Tabs[index];
+                BrowserSessionLocation? location = viewModel.DescribeSessionTab(tab);
+                if (location == null)
                 {
-                    BrowserSessionLocation location = locationTab.CurrentSessionLocation;
-                    if (location.IsUrl)
-                    {
-                        if (!string.IsNullOrWhiteSpace(location.Value))
-                        {
-                            this.Settings.OpenTabLocations.Add(location);
-                        }
-                        continue;
-                    }
-                    this.Settings.OpenTabPaths.Add(location.Value);
-                    if (!string.IsNullOrEmpty(location.Value))
-                    {
-                        this.Settings.OpenTabLocations.Add(location);
-                    }
+                    continue;
                 }
-                else if (tab is FileTabViewModel fileTab)
+                if (activeIndex < 0 && object.ReferenceEquals(tab, viewModel.SelectedTab))
                 {
-                    this.Settings.OpenTabPaths.Add(fileTab.CurrentPath);
-                    this.Settings.OpenTabLocations.Add(new BrowserSessionLocation
-                    {
-                        Kind = BrowserSessionKinds.Path,
-                        Value = fileTab.CurrentPath,
-                    });
+                    activeIndex = this.Settings.OpenTabLocations.Count;
+                }
+                this.Settings.OpenTabLocations.Add(location);
+                if (location.IsPath && !string.IsNullOrEmpty(location.Value))
+                {
+                    this.Settings.OpenTabPaths.Add(location.Value);
                 }
             }
         }
+        this.Settings.ActiveTabIndex = activeIndex;
+        this.SavePinnedTabs();
+        this.SaveIdeFolderState();
         this.settingsStore.Save(this.Settings);
         UiLogger.Log("配置更改", "会话保存：记录打开的标签数量=" + this.Settings.OpenTabPaths.Count
-            + " 结构化位置数=" + this.Settings.OpenTabLocations.Count + " 参与保存的窗口数量=" + WindowRegistry.GetAllWindows().Count);
+            + " 结构化位置数=" + this.Settings.OpenTabLocations.Count
+            + " 活动标签序号=" + this.Settings.ActiveTabIndex
+            + " 固定标签数=" + this.Settings.PinnedTabs.Count
+            + " IDE 目录状态数=" + this.Settings.IdeFolderStates.Count
+            + " 参与保存的窗口数量=" + WindowRegistry.GetAllWindows().Count);
+    }
+
+    /// <summary>把任意标签页对象的可恢复状态序列化为一条会话记录。</summary>
+    private BrowserSessionLocation? DescribeSessionTab(object tab)
+    {
+        BrowserSessionLocation location = new BrowserSessionLocation();
+        if (tab is LocationTabViewModel locationTab)
+        {
+            BrowserSessionLocation current = locationTab.CurrentSessionLocation;
+            location.Kind = current.Kind;
+            location.Value = current.Value;
+            location.Title = current.Title;
+            location.TabType = (locationTab.IsWebMode || current.IsUrl) ? "web" : "folder";
+            location.IsWebTab = locationTab.IsWebMode && string.IsNullOrWhiteSpace(current.Value);
+            location.IsPinned = locationTab.IsPinned;
+            location.IdeMode = location.IsPath && this.GetTabIdeMode(tab);
+            return location;
+        }
+        if (tab is FileTabViewModel fileTab)
+        {
+            location.Kind = BrowserSessionKinds.Path;
+            location.Value = fileTab.CurrentPath;
+            location.TabType = "remote-folder";
+            location.Value2 = fileTab.AttachedProfileId;
+            location.IsPinned = fileTab.IsPinned;
+            location.IdeMode = this.GetTabIdeMode(tab);
+            return location;
+        }
+        ITabView? view = tab as ITabView;
+        if (view != null)
+        {
+            location.TabType = view.Kind;
+            location.Title = view.Title;
+        }
+        if (tab is MediaTabViewModel mediaTab)
+        {
+            location.TabType = TabKinds.Media;
+            location.Value = mediaTab.CurrentPath;
+            location.Value2 = mediaTab.MediaType.ToString();
+            return location;
+        }
+        if (tab is CompareTabViewModel compareTab)
+        {
+            location.TabType = TabKinds.Compare;
+            location.Value = compareTab.LeftPath;
+            location.Value2 = compareTab.RightPath;
+            return location;
+        }
+        if (tab is TerminalTabViewModel terminalTab)
+        {
+            location.TabType = "terminal";
+            location.Value2 = terminalTab.AttachedProfileId;
+            return location;
+        }
+        if (tab is EditorTabViewModel editorTab)
+        {
+            location.TabType = "editor";
+            location.Value = editorTab.RemotePath;
+            location.Value2 = editorTab.AttachedProfileId;
+            return location;
+        }
+        if (tab is RemoteTransferPanelViewModel transferTab)
+        {
+            location.TabType = "transfer";
+            location.Value2 = transferTab.AttachedProfileId;
+            return location;
+        }
+        return view == null ? null : location;
     }
 
     /// <summary>接入网页端服务并按当前设置决定是否随程序启动。</summary>
@@ -5305,6 +5940,7 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
                 {
                     Name = string.IsNullOrWhiteSpace(bookmark.Title) ? bookmark.Url : bookmark.Title,
                     Url = bookmark.Url,
+                    BookmarkId = bookmark.Id,
                     IsFolder = false,
                 });
             }
@@ -5348,6 +5984,7 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
             {
                 Name = string.IsNullOrWhiteSpace(bookmark.Title) ? bookmark.Url : bookmark.Title,
                 Url = bookmark.Url,
+                BookmarkId = bookmark.Id,
                 IsFolder = false,
             });
         }
@@ -5602,7 +6239,7 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         }
     }
 
-    /// <summary>按设置重建快捷访问列表。</summary>
+    /// <summary>按设置重建书签栏收藏路径列表。</summary>
     private void FillQuickAccessItems()
     {
         this.QuickAccessItems.Clear();
@@ -5617,6 +6254,53 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         this.HasNoBookmarks = this.QuickAccessItems.Count == 0 && this.BrowserBookmarkBarItems.Count == 0;
     }
 
+    /// <summary>
+    /// 读取 Windows 真实快速访问固定文件夹并刷新左侧导航；首次调用时启动系统变化监听。
+    /// 读取失败或为空时保留上次列表，并把原因写入日志便于说明。
+    /// </summary>
+    public void RefreshSystemQuickAccess()
+    {
+        if (this.systemQuickAccessService == null)
+        {
+            this.systemQuickAccessService = new WindowsQuickAccessService();
+            this.systemQuickAccessService.Changed += (_, _) =>
+            {
+                try
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.Post(this.RefreshSystemQuickAccess);
+                }
+                catch
+                {
+                    // 窗口已关闭时忽略
+                }
+            };
+            this.systemQuickAccessService.StartWatching();
+            if (!string.IsNullOrEmpty(this.systemQuickAccessService.WatchError))
+            {
+                UiLogger.Log("导航行为", "系统快速访问：" + this.systemQuickAccessService.WatchError);
+            }
+        }
+        WindowsQuickAccessResult result = this.systemQuickAccessService.ReadPinnedFolders();
+        if (!result.Success)
+        {
+            UiLogger.Log("导航行为", "系统快速访问读取失败：已保留上次列表，原因=" + result.Reason);
+            return;
+        }
+        this.SystemQuickAccessItems.Clear();
+        foreach (WindowsQuickAccessEntry entry in result.Entries)
+        {
+            this.SystemQuickAccessItems.Add(new QuickAccessItem
+            {
+                Name = entry.Name,
+                Path = entry.Path,
+                IconCategory = FileIconCatalog.Folder,
+            });
+        }
+        UiLogger.Log("导航行为", "系统快速访问刷新：来源=" + result.Source
+            + " 固定文件夹=" + result.Entries.Count + " 个"
+            + (result.Reason.Length > 0 ? " 说明=" + result.Reason : string.Empty));
+    }
+
     /// <summary>按当前路径匹配侧边栏导航项：精确或前缀匹配（最长者胜，用于选中高亮联动）。</summary>
     public QuickAccessItem? MatchNavByPath(string? path)
     {
@@ -5627,6 +6311,14 @@ public class MainWindowViewModel : INotifyPropertyChanged, IWebWorkspaceBridge
         QuickAccessItem? best = null;
         int bestLength = -1;
         foreach (QuickAccessItem item in this.ThisPcItems)
+        {
+            if (MatchesNavPath(item.Path, path) && item.Path.Length > bestLength)
+            {
+                best = item;
+                bestLength = item.Path.Length;
+            }
+        }
+        foreach (QuickAccessItem item in this.SystemQuickAccessItems)
         {
             if (MatchesNavPath(item.Path, path) && item.Path.Length > bestLength)
             {

@@ -344,19 +344,155 @@ public partial class SettingsWindow : Window
             + " 结果=成功");
     }
 
-    /// <summary>新增一条快捷键记录：默认绑定「新建标签」，等待用户选择功能与按键。</summary>
+    /// <summary>新增一条空白快捷键记录：默认绑定「新建标签」，等待用户选择功能与按键。</summary>
     private void OnAddShortcutClick(object? sender, RoutedEventArgs e)
     {
         HotkeySetting row = new HotkeySetting();
         row.ActionName = "NewTab";
         row.Scope = "Local";
         row.KeyText = string.Empty;
+        row.IsEnabled = true;
         // 手动添加说明用户需要快捷键，解除「全部停用」状态
         this.shortcutsCleared = false;
         this.UpdateShortcutDisabledHint();
         this.shortcutRows.Add(row);
         UiLogger.Log("设置窗口", "添加快捷键：已新增一条待配置记录 当前快捷键条数=" + this.shortcutRows.Count
             + " 是否全部停用=否");
+    }
+
+    /// <summary>全部启用：批量把所有快捷键条目的启用标记设为真，保留原有配置并立即重新注册全局热键。</summary>
+    private void OnEnableAllShortcutsClick(object? sender, RoutedEventArgs e)
+    {
+        int beforeEnabled = CountEnabledShortcuts(this.shortcutRows);
+        if (this.shortcutRows.Count == 0)
+        {
+            UiLogger.Log("设置窗口", "全部启用快捷键：当前没有任何快捷键配置 已提示使用「一键添加」或「恢复默认快捷键」 结果=未变更");
+            return;
+        }
+        this.CancelShortcutCapture("全部启用快捷键");
+        foreach (HotkeySetting row in this.shortcutRows)
+        {
+            row.IsEnabled = true;
+        }
+        this.shortcutsCleared = false;
+        this.UpdateShortcutDisabledHint();
+        this.ApplyShortcutsNow();
+        UiLogger.Log("设置窗口", "全部启用快捷键：启用前条数=" + beforeEnabled
+            + " 启用后条数=" + this.shortcutRows.Count
+            + " 其中全局条数=" + CountGlobalShortcuts(this.shortcutRows)
+            + " 是否全部停用=否 结果=成功");
+    }
+
+    /// <summary>全部禁用：批量把所有快捷键条目的启用标记设为假，不删除配置，且立即注销全局钩子。</summary>
+    private void OnDisableAllShortcutsClick(object? sender, RoutedEventArgs e)
+    {
+        int beforeEnabled = CountEnabledShortcuts(this.shortcutRows);
+        if (this.shortcutRows.Count == 0)
+        {
+            UiLogger.Log("设置窗口", "全部禁用快捷键：当前没有任何快捷键配置 结果=未变更");
+            return;
+        }
+        this.CancelShortcutCapture("全部禁用快捷键");
+        foreach (HotkeySetting row in this.shortcutRows)
+        {
+            row.IsEnabled = false;
+        }
+        this.UpdateShortcutDisabledHint();
+        this.ApplyShortcutsNow();
+        UiLogger.Log("设置窗口", "全部禁用快捷键：禁用前启用条数=" + beforeEnabled
+            + " 保留配置条数=" + this.shortcutRows.Count
+            + " 禁用后启用条数=0"
+            + " 全局热键=已注销 低级键盘钩子=已卸载 结果=成功");
+    }
+
+    /// <summary>一键添加：自动挑选尚未绑定的功能与不冲突的组合键，快速新增一条已启用且立即生效的配置。</summary>
+    private void OnQuickAddShortcutClick(object? sender, RoutedEventArgs e)
+    {
+        this.CancelShortcutCapture("一键添加快捷键");
+        string actionName = "NewTab";
+        foreach (ShortcutActionDefinition definition in ShortcutActionCatalog.All)
+        {
+            if (ShortcutActionCatalog.IsIdeAction(definition.ActionName))
+            {
+                continue;
+            }
+            bool alreadyBound = false;
+            foreach (HotkeySetting row in this.shortcutRows)
+            {
+                if (string.Equals(row.ActionName, definition.ActionName, StringComparison.Ordinal))
+                {
+                    alreadyBound = true;
+                    break;
+                }
+            }
+            if (!alreadyBound)
+            {
+                actionName = definition.ActionName;
+                break;
+            }
+        }
+        bool ctrl = false;
+        bool alt = false;
+        bool shift = false;
+        string keyText = string.Empty;
+        for (char letter = 'A'; letter <= 'Z' && keyText.Length == 0; letter++)
+        {
+            string candidate = letter.ToString();
+            // 依次尝试 Ctrl+Alt、Ctrl+Shift、Alt+Shift、Ctrl 组合，避开已有配置
+            bool[,] modifiers = new bool[4, 3] { { true, true, false }, { true, false, true }, { false, true, true }, { true, false, false } };
+            for (int mode = 0; mode < 4 && keyText.Length == 0; mode++)
+            {
+                bool candidateCtrl = modifiers[mode, 0];
+                bool candidateAlt = modifiers[mode, 1];
+                bool candidateShift = modifiers[mode, 2];
+                if (!this.HasCombinationConflict(candidateCtrl, candidateAlt, candidateShift, false, candidate, "Local"))
+                {
+                    ctrl = candidateCtrl;
+                    alt = candidateAlt;
+                    shift = candidateShift;
+                    keyText = candidate;
+                }
+            }
+        }
+        if (keyText.Length == 0)
+        {
+            UiLogger.Log("设置窗口", "一键添加快捷键：常用组合均已占用 未新增 当前快捷键条数=" + this.shortcutRows.Count);
+            return;
+        }
+        HotkeySetting addedRow = new HotkeySetting();
+        addedRow.ActionName = actionName;
+        addedRow.Ctrl = ctrl;
+        addedRow.Alt = alt;
+        addedRow.Shift = shift;
+        addedRow.Win = false;
+        addedRow.KeyText = keyText;
+        addedRow.Scope = "Local";
+        addedRow.IsEnabled = true;
+        this.shortcutsCleared = false;
+        this.UpdateShortcutDisabledHint();
+        this.shortcutRows.Add(addedRow);
+        this.ApplyShortcutsNow();
+        UiLogger.Log("设置窗口", "一键添加快捷键：功能=" + addedRow.DisplayName
+            + " 组合键=" + addedRow.ShortcutText
+            + " 作用域=应用内 已启用=是"
+            + " 当前快捷键条数=" + this.shortcutRows.Count
+            + " 结果=成功");
+    }
+
+    /// <summary>检查同一作用域内是否已有相同组合键。</summary>
+    private bool HasCombinationConflict(bool ctrl, bool alt, bool shift, bool win, string keyText, string scope)
+    {
+        foreach (HotkeySetting row in this.shortcutRows)
+        {
+            if (!string.Equals(row.Scope, scope, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(row.KeyText, keyText, StringComparison.OrdinalIgnoreCase)
+                || row.Ctrl != ctrl || row.Alt != alt || row.Shift != shift || row.Win != win)
+            {
+                continue;
+            }
+            return true;
+        }
+        return false;
     }
 
     /// <summary>删除按钮所在行的快捷键记录。</summary>
@@ -397,6 +533,7 @@ public partial class SettingsWindow : Window
         UiLogger.Log("设置窗口", "恢复默认快捷键：已重建默认项"
             + " 恢复前是否全部停用=" + (wasDisabled ? "是" : "否")
             + " 快捷键条数=" + this.shortcutRows.Count
+            + " 启用条数=" + CountEnabledShortcuts(this.shortcutRows)
             + " 全局条数=" + CountGlobalShortcuts(this.shortcutRows)
             + " 结果=成功");
     }
@@ -688,7 +825,8 @@ public partial class SettingsWindow : Window
         settings.ShortcutsMigrated = true;
         settings.ShortcutsDisabled = this.shortcutsCleared;
         UiLogger.Log("配置更改", "快捷键设置：快捷键条数=" + settings.Shortcuts.Count
-            + " 其中全局条数=" + CountGlobalShortcuts(settings.Shortcuts)
+            + " 其中启用条数=" + CountEnabledShortcuts(settings.Shortcuts)
+            + " 全局条数=" + CountGlobalShortcuts(settings.Shortcuts)
             + " 是否全部停用=" + (settings.ShortcutsDisabled ? "是" : "否"));
     }
 
@@ -703,7 +841,22 @@ public partial class SettingsWindow : Window
         copy.Shift = source.Shift;
         copy.Win = source.Win;
         copy.Scope = source.Scope;
+        copy.IsEnabled = source.IsEnabled;
         return copy;
+    }
+
+    /// <summary>统计已启用的快捷键条数。</summary>
+    private static int CountEnabledShortcuts(IList<HotkeySetting> shortcuts)
+    {
+        int count = 0;
+        for (int index = 0; index < shortcuts.Count; index++)
+        {
+            if (shortcuts[index].IsEnabled)
+            {
+                count++;
+            }
+        }
+        return count;
     }
 
     /// <summary>统计全局作用域的快捷键条数。</summary>

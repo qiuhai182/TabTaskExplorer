@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
 using TabTaskExplorer.App.Services;
@@ -34,8 +35,21 @@ public class App : Application
             this.appServices = services;
 
             // 外壳菜单枚举超时写入统一日志：MTA 调用自动切 STA 时有 3 秒上限，超时记录调用方与卡住的阶段
-            TabTaskExplorer.Platform.Windows.WindowsSystemContextMenuService.TimeoutReporter =
-                delegate (string message) { Services.UiLogger.Log("右键菜单", message); };
+            if (OperatingSystem.IsWindows())
+            {
+                TabTaskExplorer.Platform.Windows.WindowsSystemContextMenuService.TimeoutReporter =
+                    delegate (string message) { Services.UiLogger.Log("右键菜单", message); };
+                TabTaskExplorer.Platform.Windows.WindowsSystemContextMenuService.MenuDiagnosticsReporter =
+                    delegate (string message) { Services.UiLogger.Log("右键菜单", message); };
+            }
+
+            // 全局菜单项点击日志：类处理器覆盖窗口菜单、右键上下文菜单与二级菜单，
+            // 统一记为「用户操作=点击菜单项 → 程序响应=已触发菜单命令」，不重复挂到每个菜单上。
+            MenuItem.ClickEvent.AddClassHandler<MenuItem>(
+                delegate (MenuItem item, Avalonia.Interactivity.RoutedEventArgs args)
+                {
+                    Services.UserActionLog.RecordMenuItemClick(item);
+                }, RoutingStrategies.Tunnel, true);
 
             // 进程 AppUserModelID 必须在任何窗口显示前设置，保证任务栏归入同一个应用分组；
             // 此时主窗口尚未创建，只做进程级设置与宿主服务登记

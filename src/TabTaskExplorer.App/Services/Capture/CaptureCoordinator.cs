@@ -230,15 +230,36 @@ public class CaptureCoordinator : IDisposable
         int failureCount = 0;
         string failureNames = string.Empty;
         List<HotkeySetting> globalShortcuts = new List<HotkeySetting>();
+        int disabledCount = 0;
         if (mainViewModel.Settings.Shortcuts != null)
         {
             foreach (HotkeySetting shortcut in mainViewModel.Settings.Shortcuts)
             {
-                if (shortcut != null && shortcut.IsGlobal)
+                if (shortcut == null)
+                {
+                    continue;
+                }
+                if (!shortcut.IsEnabled)
+                {
+                    disabledCount++;
+                    continue;
+                }
+                if (shortcut.IsGlobal)
                 {
                     globalShortcuts.Add(shortcut);
                 }
             }
+        }
+        if (globalShortcuts.Count == 0)
+        {
+            // 全部禁用或没有启用的全局项：卸载低级键盘钩子，避免进程内残留全局按键拦截
+            this.globalHotkeyService.DisableAll();
+            this.hotkeyStatusText = disabledCount > 0
+                ? "全局快捷键：已全部禁用（" + disabledCount + " 条未启用）"
+                : "全局快捷键：未配置全局项";
+            UiLogger.Log("全局热键", "没有启用的全局快捷键：已卸载低级键盘钩子"
+                + " 禁用条数=" + disabledCount + " 结果=成功");
+            return;
         }
         foreach (HotkeySetting setting in globalShortcuts)
         {
@@ -1055,6 +1076,19 @@ public class CaptureCoordinator : IDisposable
         ScreenCaptureRequest request = new ScreenCaptureRequest();
         request.Target = target;
         request.Area = area;
+        // 自截屏：本程序的弹出菜单、下拉浮层与对话框是独立顶层窗口（Win32 原生菜单更是单独 HWND，
+        // 且由 explorer.exe 承载），单窗口采集会把它们漏掉；前台属于本程序或其弹出层时改为按
+        // 本程序全部可见顶层窗口 + 本程序原生菜单的并集从屏幕抓取。
+        if (target == CaptureTarget.ActiveWindow && !area.IsValid)
+        {
+            IntPtr foreground = this.foregroundWindowService.CaptureForegroundWindow();
+            if (foreground != IntPtr.Zero && this.foregroundWindowService.IsOwnProcessWindow(foreground))
+            {
+                request.Target = CaptureTarget.OwnWindows;
+                UiLogger.Log("截图", "自截屏范围扩展：前台窗口属于本程序或本程序弹出菜单 前台句柄=" + foreground.ToInt64()
+                    + " 采集范围=本程序可见顶层窗口与原生菜单并集（含右键菜单/下拉/对话框）");
+            }
+        }
         request.IncludeCursor = mainViewModel.Settings.CaptureIncludeCursor;
         request.ToolPath = mainViewModel.Settings.FfmpegPath;
         request.Backend = ResolveCaptureBackend(mainViewModel.Settings.CaptureBackend);

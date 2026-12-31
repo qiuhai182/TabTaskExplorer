@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
@@ -88,6 +89,30 @@ public partial class MainWindow : Window
     /// <summary>按下时标签的起始序号（排序日志用）。</summary>
     private int dragStartIndex = -1;
 
+    /// <summary>跨窗口合并时的目标窗口（null 表示非跨窗口拖动）。</summary>
+    private MainWindow? tabDropTargetWindow;
+
+    /// <summary>跨窗口合并时目标标签条中的插入序号。</summary>
+    private int tabDropTargetIndex = -1;
+
+    /// <summary>标签条越界拖出时指针相对窗口的坐标，用于定位拖出预览浮层。</summary>
+    private Point tabDragWindowPoint;
+
+    /// <summary>收藏栏拖动状态：被拖动的快捷访问或网页书签条目。</summary>
+    private object? dragBookmarkItem;
+
+    /// <summary>收藏栏拖动起点（相对收藏栏）。</summary>
+    private Point bookmarkDragStartPoint;
+
+    /// <summary>收藏栏是否已进入拖动态。</summary>
+    private bool bookmarkDragActive;
+
+    /// <summary>收藏栏拖动的目标插入序号（相对对应条目集合）。</summary>
+    private int bookmarkDropIndex = -1;
+
+    /// <summary>收藏栏拖动属于快捷访问还是网页书签。</summary>
+    private bool bookmarkDragIsQuickAccess;
+
     /// <summary>拖拽结束后吞掉下一次按下，避免收尾点击误触发。</summary>
     private bool suppressNextTabPress;
 
@@ -105,6 +130,12 @@ public partial class MainWindow : Window
 
     /// <summary>复制变体菜单当前是否展开（避免悬停与单击重复 ShowAt）。</summary>
     private bool copyVariantFlyoutOpen;
+
+    /// <summary>「复制」按钮悬停展开二级菜单的延迟计时器；左键按下时立即取消，保证单击必定执行复制。</summary>
+    private DispatcherTimer? copyVariantHoverTimer;
+
+    /// <summary>最近一次左键按下「复制」按钮并执行默认复制的 UTC 时间戳，用于避免 PointerPressed 与 Click 重复复制。</summary>
+    private long copyButtonCopyTicks;
 
     public MainWindow()
     {
@@ -131,11 +162,14 @@ public partial class MainWindow : Window
         this.AddHandler(DragDrop.DropEvent,
             new EventHandler<DragEventArgs>(this.OnWindowDrop), RoutingStrategies.Bubble);
         this.Closing += this.OnWindowClosing;
+        this.Activated += this.OnWindowActivatedForQuickAccess;
         this.DataContextChanged += this.OnDataContextChanged;
         // 右键菜单单例：失焦、移动窗口、最小化、点击窗口内其他位置、按 Esc 时立即关闭并释放菜单窗口
         this.Deactivated += this.OnWindowDeactivatedForContextMenu;
         this.PositionChanged += this.OnWindowPositionChangedForContextMenu;
         this.PropertyChanged += this.OnWindowPropertyChangedForContextMenu;
+        this.PropertyChanged += this.OnWindowPropertyChangedForMaximizeIcon;
+        this.UpdateMaximizeCaptionButton();
         this.AddHandler(InputElement.PointerPressedEvent,
             new EventHandler<PointerPressedEventArgs>(this.OnWindowPointerPressedForContextMenu),
             RoutingStrategies.Tunnel, true);
@@ -148,6 +182,19 @@ public partial class MainWindow : Window
     private MainWindowViewModel? ViewModel
     {
         get { return this.DataContext as MainWindowViewModel; }
+    }
+
+    private DateTime lastQuickAccessRefresh = DateTime.MinValue;
+
+    /// <summary>窗口重新激活时刷新系统快速访问：即使监听漏掉事件，也能在回到程序时同步系统固定项。</summary>
+    private void OnWindowActivatedForQuickAccess(object? sender, EventArgs e)
+    {
+        if (DateTime.UtcNow - this.lastQuickAccessRefresh < TimeSpan.FromSeconds(2))
+        {
+            return;
+        }
+        this.lastQuickAccessRefresh = DateTime.UtcNow;
+        this.ViewModel?.RefreshSystemQuickAccess();
     }
 
     /// <summary>窗口关闭时：IDE 模式先确认未保存编辑器；默认最小化到托盘常驻；托盘菜单选择退出时才真正关闭并保存会话。</summary>
@@ -239,6 +286,37 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>窗口状态变化时同步右上角最大化 / 向下还原按钮图标与提示（含标题栏双击、系统最大化与截图期间临时还原）。</summary>
+    private void OnWindowPropertyChangedForMaximizeIcon(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == WindowStateProperty)
+        {
+            this.UpdateMaximizeCaptionButton();
+        }
+    }
+
+    /// <summary>按当前 WindowState 更新最大化按钮的图标与提示文本。</summary>
+    private void UpdateMaximizeCaptionButton()
+    {
+        bool maximized = this.WindowState == WindowState.Maximized;
+        string kind = maximized ? "restore" : "maximize";
+        string tip = maximized ? "向下还原" : "最大化";
+        if (this.MaximizeIcon.Kind != kind)
+        {
+            this.MaximizeIcon.Kind = kind;
+        }
+        if (!string.Equals(ToolTip.GetTip(this.MaximizeButton) as string, tip, StringComparison.Ordinal))
+        {
+            ToolTip.SetTip(this.MaximizeButton, tip);
+        }
+    }
+
+    /// <summary>悬停到最大化按钮时再同步一次状态，避免悬停期间状态变化造成图标与提示不同步。</summary>
+    private void OnMaximizeButtonPointerEntered(object? sender, PointerEventArgs e)
+    {
+        this.UpdateMaximizeCaptionButton();
+    }
+
     /// <summary>窗口内按下鼠标（菜单弹出层之外的任何位置）：关闭右键菜单。</summary>
     private void OnWindowPointerPressedForContextMenu(object? sender, PointerPressedEventArgs e)
     {
@@ -318,15 +396,14 @@ public partial class MainWindow : Window
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedTab))
         {
             this.CloseContextMenuFor("切换标签");
-            // IDE 模式下点选资源管理器标签：自动切回资源管理器模式展示该标签内容
+            // IDE / 文件夹模式已按每个标签页独立记忆，切换标签时由视图模型自动恢复该标签的模式
             MainWindowViewModel? viewModel = this.ViewModel;
-            if (viewModel != null && viewModel.IsIdeMode && viewModel.SelectedTab != null)
-            {
-                viewModel.ExitIdeMode();
-            }
             if (viewModel != null)
             {
-                UiLogger.Log("程序行为", "切换标签：当前标签序号=" + viewModel.Tabs.IndexOf(viewModel.SelectedTab));
+                int selectedIndex = viewModel.Tabs.IndexOf(viewModel.SelectedTab);
+                UiLogger.Log("程序行为", "切换标签：当前标签序号=" + selectedIndex);
+                UserActionLog.Success("切换标签", "标签栏", "序号" + selectedIndex,
+                    "已切换到该标签并同步地址栏、面包屑与侧边栏", "标签总数=" + viewModel.Tabs.Count);
             }
             this.UpdateTabStripHighlights();
             this.AttachSelectedTabListener();
@@ -420,6 +497,11 @@ public partial class MainWindow : Window
     /// <summary>在标题栏空白处按下左键：拖动窗口。</summary>
     private void OnCaptionPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        // 标题栏内的按钮（含新建标签「+」）自行处理点击，不能被 BeginMoveDrag 抢走指针捕获
+        if (e.Source is Visual source && IsInsideButton(source))
+        {
+            return;
+        }
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             UiLogger.Log("程序行为", "标题栏拖动：开始移动窗口");
@@ -462,6 +544,9 @@ public partial class MainWindow : Window
             this.WindowState = WindowState.Maximized;
         }
         UiLogger.Log("程序行为", "点击最大化按钮：窗口状态切换为 " + this.WindowState);
+        UserActionLog.Success("点击最大化按钮", "窗口标题栏", "最大化/还原按钮",
+            "窗口状态已切换为 " + (this.WindowState == WindowState.Maximized ? "最大化" : "正常"),
+            "按钮图标=" + (this.WindowState == WindowState.Maximized ? "向下还原" : "最大化"));
     }
 
     private void OnCloseWindowClick(object? sender, RoutedEventArgs e)
@@ -496,6 +581,8 @@ public partial class MainWindow : Window
             + " 修饰键=" + DescribeModifiers(matched)
             + " 作用域=" + matched.Scope
             + " 结果=开始执行");
+        UserActionLog.Success("触发快捷键", "全局快捷键", matched.DisplayName,
+            "已命中并执行快捷键动作", "主键=" + matched.KeyText + " 动作标识=" + matched.ActionName);
         this.ExecuteShortcutAction(matched.ActionName);
         e.Handled = true;
     }
@@ -519,6 +606,10 @@ public partial class MainWindow : Window
         foreach (HotkeySetting setting in viewModel.Settings.Shortcuts)
         {
             if (setting == null)
+            {
+                continue;
+            }
+            if (!setting.IsEnabled)
             {
                 continue;
             }
@@ -947,9 +1038,8 @@ public partial class MainWindow : Window
             UiLogger.Log("程序行为", "点击模式切换按钮：当前没有可用的主窗口视图模型，未切换");
             return;
         }
-        bool willEnterIdeMode = !viewModel.IsIdeMode;
         viewModel.ToggleIdeMode();
-        UiLogger.Log("程序行为", "点击模式切换按钮：结果=已切换到" + (willEnterIdeMode ? "IDE 模式" : "资源管理器模式"));
+        UiLogger.Log("程序行为", "点击模式切换按钮：结果=已切换到" + (viewModel.IsIdeMode ? "IDE 模式" : "资源管理器模式"));
     }
 
     private void OnNewTabClick(object? sender, RoutedEventArgs e)
@@ -957,11 +1047,54 @@ public partial class MainWindow : Window
         MainWindowViewModel? viewModel = this.ViewModel;
         if (viewModel == null)
         {
-            UiLogger.Log("程序行为", "点击新建标签按钮：当前没有可用的主窗口视图模型，未新建");
+            UserActionLog.Failure("新建文件夹标签", "标签栏新建按钮", "左键",
+                "当前没有可用的主窗口视图模型，未新建");
             return;
         }
         viewModel.AddTab(string.Empty);
-        UiLogger.Log("程序行为", "点击新建标签按钮：新建起始位置=此电脑 结果=已新建标签，标签总数=" + viewModel.Tabs.Count);
+        UserActionLog.Success("新建文件夹标签", "标签栏新建按钮", "左键",
+            "已直接新建文件夹标签（起始位置=此电脑），标签总数=" + viewModel.Tabs.Count);
+    }
+
+    /// <summary>新建标签「+」按钮右键：按下即直接新建网页标签，不弹出任何右键菜单/浮层。</summary>
+    private void OnNewTabButtonPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        PointerPoint point = e.GetCurrentPoint(this.NewTabButton);
+        if (!point.Properties.IsRightButtonPressed)
+        {
+            return;
+        }
+        e.Handled = true;
+        // 右键按下时立即关掉可能残留的菜单并收起悬停提示，避免任何弹出层跟随出现
+        ContextMenuSingleton.CloseCurrent();
+        ToolTip.SetIsOpen(this.NewTabButton, false);
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            UserActionLog.Failure("新建网页标签", "标签栏新建按钮", "右键",
+                "当前没有可用的主窗口视图模型，未新建");
+            return;
+        }
+        viewModel.AddWebTab();
+        UserActionLog.Success("新建网页标签", "标签栏新建按钮", "右键",
+            "已直接新建空白网页标签（未弹出右键菜单），标签总数=" + viewModel.Tabs.Count);
+    }
+
+    /// <summary>吞掉「+」按钮的右键抬起，防止后续路由误触发 Click 或上下文请求。</summary>
+    private void OnNewTabButtonPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (e.InitialPressMouseButton == MouseButton.Right)
+        {
+            e.Handled = true;
+            ToolTip.SetIsOpen(this.NewTabButton, false);
+        }
+    }
+
+    /// <summary>彻底取消「+」按钮的上下文请求：右键只新建网页标签，绝不弹出菜单。</summary>
+    private void OnNewTabButtonContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        e.Handled = true;
+        ToolTip.SetIsOpen(this.NewTabButton, false);
     }
 
     private void OnTaskBoardClick(object? sender, RoutedEventArgs e)
@@ -999,6 +1132,8 @@ public partial class MainWindow : Window
 
     private void OnTabHeaderDoubleTapped(object? sender, TappedEventArgs e)
     {
+        // 标签头部位于标题栏内：必须吞掉双击，避免冒泡到标题栏双击处理导致窗口最大化 / 还原
+        e.Handled = true;
         MainWindowViewModel? viewModel = this.ViewModel;
         if (viewModel == null)
         {
@@ -1057,7 +1192,7 @@ public partial class MainWindow : Window
         this.dragStartIndex = viewModel.Tabs.IndexOf(tab);
     }
 
-    /// <summary>标签条移动：超过水平阈值进入拖拽，实时计算换位或判定已越出标签条与窗口边界。</summary>
+    /// <summary>标签条移动：超过水平阈值进入拖拽，实时换位、显示插入指示线，并支持跨窗口合并与拖出预览。</summary>
     private void OnTabStripPointerMoved(object? sender, PointerEventArgs e)
     {
         if (this.dragTab == null)
@@ -1092,12 +1227,49 @@ public partial class MainWindow : Window
             UiLogger.Log("程序行为", "标签拖动开始：" + this.DescribeTab(this.dragTab)
                 + " 按下位置=横坐标" + this.dragStartPoint.X + "、纵坐标" + this.dragStartPoint.Y
                 + " 当前位置=横坐标" + stripPoint.X + "、纵坐标" + stripPoint.Y
-                + " 结果=已超过拖动阈值并进入拖动状态，随后按落点判定换位或拖出为新窗口");
+                + " 结果=已超过拖动阈值并进入拖动状态，随后按落点判定换位、合并到其他窗口或拖出为新窗口");
+        }
+
+        Point windowPoint = e.GetPosition(this);
+        this.tabDragWindowPoint = windowPoint;
+        PixelPoint screenPoint = this.PointToScreen(windowPoint);
+        // 优先判定是否落在其他已打开窗口的标签条上：跨窗口拖动时焦点仍在源窗口，
+        // 用屏幕坐标逐窗口换算标签条坐标，目标窗口显示插入竖线，松开即把标签合并过去
+        MainWindow? targetWindow = null;
+        Point targetStripPoint = default;
+        foreach (MainWindow candidate in WindowRegistry.GetAllWindows())
+        {
+            if (!object.ReferenceEquals(candidate, this) && candidate.TryGetTabStripDropPoint(screenPoint, out targetStripPoint))
+            {
+                targetWindow = candidate;
+                break;
+            }
+        }
+        if (targetWindow != null)
+        {
+            int targetIndex = targetWindow.ComputeExternalTabDropIndex(targetStripPoint);
+            if (!object.ReferenceEquals(this.tabDropTargetWindow, targetWindow))
+            {
+                this.tabDropTargetWindow?.HideExternalTabDropIndicator();
+            }
+            this.tabDropTargetWindow = targetWindow;
+            this.tabDropTargetIndex = targetIndex;
+            this.tabDetachCandidate = false;
+            this.HideTabDropIndicator();
+            this.HideTabDragGhost();
+            targetWindow.ShowExternalTabDropIndicator(targetIndex);
+            e.Handled = true;
+            return;
+        }
+        if (this.tabDropTargetWindow != null)
+        {
+            this.tabDropTargetWindow.HideExternalTabDropIndicator();
+            this.tabDropTargetWindow = null;
+            this.tabDropTargetIndex = -1;
         }
 
         // 越界判定：指针越过标签条上下各 12 像素，或越出窗口范围
-        Point windowPoint = e.GetPosition(this);
-        bool outsideStrip = stripPoint.Y < -12 || stripPoint.Y > this.TabStrip.Bounds.Height + 12;
+        bool outsideStrip = stripPoint.Y < -TabDropBand || stripPoint.Y > this.TabStrip.Bounds.Height + TabDropBand;
         bool outsideWindow = windowPoint.X < 0 || windowPoint.X > this.Bounds.Width
             || windowPoint.Y < 0 || windowPoint.Y > this.Bounds.Height;
         if (outsideStrip || outsideWindow)
@@ -1106,10 +1278,13 @@ public partial class MainWindow : Window
         }
         if (this.tabDetachCandidate)
         {
+            this.HideTabDropIndicator();
+            this.ShowTabDragGhost(windowPoint);
             // 越界状态成立后停止换位移动，等待松开时判定为新窗口
             e.Handled = true;
             return;
         }
+        this.HideTabDragGhost();
 
         int currentIndex = viewModel.Tabs.IndexOf(this.dragTab);
         if (currentIndex < 0)
@@ -1118,16 +1293,17 @@ public partial class MainWindow : Window
             this.ResetTabDrag();
             return;
         }
-        int targetIndex = this.ComputeTabDropIndex(stripPoint, currentIndex);
-        if (targetIndex >= 0 && targetIndex != currentIndex)
+        int dropIndex = this.ComputeTabDropIndex(stripPoint, currentIndex);
+        if (dropIndex >= 0 && dropIndex != currentIndex)
         {
-            viewModel.Tabs.Move(currentIndex, targetIndex);
+            viewModel.Tabs.Move(currentIndex, dropIndex);
             this.tabDragMoved = true;
         }
+        this.ShowTabDropIndicatorAtWindowX(windowPoint.X);
         e.Handled = true;
     }
 
-    /// <summary>标签条松开：按最终状态判定拖出为新窗口，或记录拖动排序日志，然后恢复正常状态。</summary>
+    /// <summary>标签条松开：按最终状态判定跨窗口合并、拖出为新窗口或本窗口排序，然后恢复正常状态。</summary>
     private void OnTabStripPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         if (this.dragTab == null)
@@ -1139,6 +1315,8 @@ public partial class MainWindow : Window
         bool detach = this.tabDetachCandidate;
         bool moved = this.tabDragMoved;
         int startIndex = this.dragStartIndex;
+        MainWindow? targetWindow = this.tabDropTargetWindow;
+        int targetIndex = this.tabDropTargetIndex;
         this.ResetTabDrag();
         if (!wasActive)
         {
@@ -1153,6 +1331,23 @@ public partial class MainWindow : Window
             UiLogger.Log("程序行为", "标签拖动结束：标签=" + this.DescribeTab(tab) + " 结果=失败，主窗口视图模型为空，本次拖动结果未处理");
             return;
         }
+        if (targetWindow != null && targetWindow.IsVisible)
+        {
+            if (viewModel.Tabs.IndexOf(tab) < 0)
+            {
+                UiLogger.Log("程序行为", "标签拖动结束：标签=" + this.DescribeTab(tab) + " 判定结果=合并到其他窗口 结果=失败，该标签已不在标签列表中");
+                return;
+            }
+            viewModel.DetachTab(tab);
+            targetWindow.AttachTabFromOtherWindow(tab, targetIndex);
+            UiLogger.Log("程序行为", "标签跨窗口合并：" + this.DescribeTab(tab)
+                + " 目标窗口序号=" + WindowRegistry.GetWindowIndex(targetWindow)
+                + " 插入序号=" + targetIndex + " 源窗口剩余标签数=" + viewModel.Tabs.Count);
+            UserActionLog.Success("拖动标签跨窗口合并", "标签栏", this.DescribeTab(tab),
+                "已合并到目标窗口标签栏并选中",
+                "目标窗口序号=" + WindowRegistry.GetWindowIndex(targetWindow) + " 插入序号=" + targetIndex);
+            return;
+        }
         if (detach)
         {
             if (viewModel.Tabs.IndexOf(tab) < 0)
@@ -1160,7 +1355,7 @@ public partial class MainWindow : Window
                 UiLogger.Log("程序行为", "标签拖动结束：标签=" + this.DescribeTab(tab) + " 判定结果=拖出为新窗口 结果=失败，该标签已不在标签列表中，未创建新窗口");
                 return;
             }
-            // 从原窗口移除（内部会先关闭标签页），再创建新窗口挂载该标签并选中
+            // 从原窗口移除，再创建新窗口挂载该标签并选中
             viewModel.DetachTab(tab);
             MainWindow newWindow = WindowRegistry.CreateSecondaryWindow(viewModel.Settings, this);
             if (newWindow.DataContext is MainWindowViewModel newViewModel)
@@ -1169,26 +1364,35 @@ public partial class MainWindow : Window
             }
             UiLogger.Log("程序行为", "标签拖出成为新窗口：" + this.DescribeTab(tab)
                 + " 源窗口剩余标签数=" + viewModel.Tabs.Count);
+            UserActionLog.Success("拖动标签生成新窗口", "标签栏", this.DescribeTab(tab),
+                "已创建独立新窗口并挂载该标签",
+                "源窗口剩余标签数=" + viewModel.Tabs.Count);
             return;
         }
         if (moved)
         {
+            int endIndex = viewModel.Tabs.IndexOf(tab);
+            viewModel.SavePinnedTabs();
             UiLogger.Log("程序行为", "标签拖动排序：" + this.DescribeTab(tab)
-                + " 开始序号=" + startIndex + " 结束序号=" + viewModel.Tabs.IndexOf(tab));
+                + " 开始序号=" + startIndex + " 结束序号=" + endIndex);
+            UserActionLog.Success("拖动标签排序", "标签栏", this.DescribeTab(tab),
+                "已按落点调整标签顺序", "开始序号=" + startIndex + " 结束序号=" + endIndex);
         }
         else
         {
             UiLogger.Log("程序行为", "标签拖动结束：" + this.DescribeTab(tab) + " 结果=本次拖动未发生换位也未拖出为新窗口，标签顺序保持不变");
+            UserActionLog.NoChange("拖动标签", "标签栏", this.DescribeTab(tab),
+                "未发生换位也未拖出，标签顺序保持不变");
         }
     }
 
-    /// <summary>计算拖拽落点序号：按标签条上水平方向位于指针左侧的其他标签数目确定目标序号。</summary>
+    /// <summary>计算拖拽落点序号：按标签条上水平方向位于指针左侧的标签数目确定目标序号；currentIndex 为 -1 时统计全部标签（跨窗口合并）。</summary>
     private int ComputeTabDropIndex(Point stripPoint, int currentIndex)
     {
         MainWindowViewModel? viewModel = this.ViewModel;
         if (viewModel == null)
         {
-            return currentIndex;
+            return Math.Max(0, currentIndex);
         }
         int countLeft = 0;
         for (int i = 0; i < viewModel.Tabs.Count; i++)
@@ -1215,9 +1419,132 @@ public partial class MainWindow : Window
         return countLeft;
     }
 
-    /// <summary>清理拖动状态。</summary>
+    /// <summary>把屏幕坐标换算到本窗口标签条局部坐标，并判断是否落在标签条可接收拖放的范围。</summary>
+    public bool TryGetTabStripDropPoint(PixelPoint screenPoint, out Point stripPoint)
+    {
+        stripPoint = default;
+        if (!this.IsVisible || this.WindowState == WindowState.Minimized || !this.TabStrip.IsVisible)
+        {
+            return false;
+        }
+        Point clientPoint = this.PointToClient(screenPoint);
+        Point? origin = this.TabStrip.TranslatePoint(new Point(0, 0), this);
+        if (origin == null)
+        {
+            return false;
+        }
+        stripPoint = new Point(clientPoint.X - origin.Value.X, clientPoint.Y - origin.Value.Y);
+        return stripPoint.Y >= -TabDropBand && stripPoint.Y <= this.TabStrip.Bounds.Height + TabDropBand
+            && stripPoint.X >= 0 && stripPoint.X <= this.TabStrip.Bounds.Width;
+    }
+
+    /// <summary>计算跨窗口标签插入序号。</summary>
+    public int ComputeExternalTabDropIndex(Point stripPoint)
+    {
+        return this.ComputeTabDropIndex(stripPoint, -1);
+    }
+
+    /// <summary>在其他窗口把标签合并进本窗口标签条的指定位置并激活本窗口。</summary>
+    public void AttachTabFromOtherWindow(object tab, int index)
+    {
+        this.ViewModel?.AttachTab(tab, index);
+        this.Activate();
+    }
+
+    /// <summary>外部拖动经过本窗口标签条时显示插入位置竖线。</summary>
+    public void ShowExternalTabDropIndicator(int index)
+    {
+        this.ShowTabDropIndicatorAtInsertIndex(index);
+    }
+
+    /// <summary>外部拖动离开本窗口时隐藏插入位置竖线。</summary>
+    public void HideExternalTabDropIndicator()
+    {
+        this.TabDropIndicator.IsVisible = false;
+    }
+
+    /// <summary>拖动阈值内的标签条容差（像素）。</summary>
+    private const double TabDropBand = 12;
+
+    /// <summary>按窗口横坐标显示本窗口标签条的插入位置竖线。</summary>
+    private void ShowTabDropIndicatorAtWindowX(double windowX)
+    {
+        Point? stripOrigin = this.TabStrip.TranslatePoint(new Point(0, 0), this);
+        if (stripOrigin == null)
+        {
+            return;
+        }
+        double localX = Math.Max(0, Math.Min(this.TabStrip.Bounds.Width, windowX - stripOrigin.Value.X));
+        this.TabDropIndicator.Margin = new Thickness(stripOrigin.Value.X + localX, 4, 0, 0);
+        this.TabDropIndicator.IsVisible = true;
+    }
+
+    /// <summary>按插入序号显示标签条插入竖线（用于跨窗口合并）。</summary>
+    private void ShowTabDropIndicatorAtInsertIndex(int index)
+    {
+        Point? stripOrigin = this.TabStrip.TranslatePoint(new Point(0, 0), this);
+        if (stripOrigin == null)
+        {
+            return;
+        }
+        int count = this.TabStrip.Items.Count;
+        double x = 4;
+        if (count > 0)
+        {
+            int clamped = Math.Max(0, Math.Min(index, count));
+            if (clamped < count && this.TabStrip.ContainerFromIndex(clamped) is Control container)
+            {
+                Point? origin = container.TranslatePoint(new Point(0, 0), this.TabStrip);
+                if (origin != null)
+                {
+                    x = origin.Value.X - 1;
+                }
+            }
+            else if (this.TabStrip.ContainerFromIndex(count - 1) is Control last)
+            {
+                Point? origin = last.TranslatePoint(new Point(0, 0), this.TabStrip);
+                if (origin != null)
+                {
+                    x = origin.Value.X + last.Bounds.Width + 1;
+                }
+            }
+        }
+        this.TabDropIndicator.Margin = new Thickness(stripOrigin.Value.X + x, 4, 0, 0);
+        this.TabDropIndicator.IsVisible = true;
+    }
+
+    private void HideTabDropIndicator()
+    {
+        this.TabDropIndicator.IsVisible = false;
+    }
+
+    /// <summary>越出标签条时显示「松开以在新窗口打开」的浮动预览。</summary>
+    private void ShowTabDragGhost(Point windowPoint)
+    {
+        if (this.dragTab == null)
+        {
+            return;
+        }
+        object tab = this.dragTab;
+        string title = tab is ITabView view ? view.Title : tab.GetType().Name;
+        this.TabDragGhostText.Text = "松开以在新窗口打开：" + title;
+        this.TabDragGhost.Margin = new Thickness(Math.Max(0, windowPoint.X + 12), Math.Max(0, windowPoint.Y + 12), 0, 0);
+        this.TabDragGhost.IsVisible = true;
+    }
+
+    private void HideTabDragGhost()
+    {
+        this.TabDragGhost.IsVisible = false;
+    }
+
+    /// <summary>清理拖动状态与可视指示。</summary>
     private void ResetTabDrag()
     {
+        this.tabDropTargetWindow?.HideExternalTabDropIndicator();
+        this.tabDropTargetWindow = null;
+        this.tabDropTargetIndex = -1;
+        this.HideTabDropIndicator();
+        this.HideTabDragGhost();
         this.dragTab = null;
         this.tabDragActive = false;
         this.tabDragMoved = false;
@@ -1294,6 +1621,218 @@ public partial class MainWindow : Window
             this.ViewModel.Unpin(item.Path);
             UiLogger.Log("程序行为", "点击书签取消固定按钮：书签路径=" + item.Path + " 结果=已从书签栏移除");
         }
+    }
+
+    /// <summary>收藏栏按下：记录快捷访问或网页书签条目，准备拖动排序（不拦截取消固定按钮）。</summary>
+    private void OnBookmarkBarPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this.BookmarkBarBorder).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+        Visual? source = e.Source as Visual;
+        if (source == null || this.IsBookmarkUnpinButton(source))
+        {
+            return;
+        }
+        Panel? container = this.FindBookmarkContainer(source, out bool isQuickAccess);
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (container == null || viewModel == null)
+        {
+            return;
+        }
+        object? item = container.DataContext;
+        if (item == null)
+        {
+            return;
+        }
+        bool belongs = isQuickAccess
+            ? item is QuickAccessItem quick && viewModel.QuickAccessItems.Contains(quick)
+            : item is BrowserBookmarkItemViewModel web && viewModel.BrowserBookmarkBarItems.Contains(web);
+        if (!belongs)
+        {
+            return;
+        }
+        this.dragBookmarkItem = item;
+        this.bookmarkDragIsQuickAccess = isQuickAccess;
+        this.bookmarkDragStartPoint = e.GetPosition(this.BookmarkBarBorder);
+        this.bookmarkDragActive = false;
+        this.bookmarkDropIndex = -1;
+    }
+
+    /// <summary>收藏栏移动：超过水平阈值后显示插入位置竖线并实时计算落点序号。</summary>
+    private void OnBookmarkBarPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (this.dragBookmarkItem == null)
+        {
+            return;
+        }
+        Point point = e.GetPosition(this.BookmarkBarBorder);
+        if (!this.bookmarkDragActive)
+        {
+            double horizontal = Math.Abs(point.X - this.bookmarkDragStartPoint.X);
+            double vertical = Math.Abs(point.Y - this.bookmarkDragStartPoint.Y);
+            if (horizontal < 6 && vertical < 6)
+            {
+                return;
+            }
+            if (horizontal < vertical)
+            {
+                this.ResetBookmarkDrag();
+                return;
+            }
+            this.bookmarkDragActive = true;
+            e.Pointer.Capture(this.BookmarkBarBorder);
+            e.Handled = true;
+        }
+        ItemsControl bar = this.bookmarkDragIsQuickAccess ? this.QuickAccessItemsBar : this.WebBookmarkItemsBar;
+        object dragged = this.dragBookmarkItem!;
+        int countLeft = 0;
+        foreach (Panel container in bar.GetVisualDescendants().OfType<Panel>())
+        {
+            object? data = container.DataContext;
+            if (data == null || object.ReferenceEquals(data, dragged))
+            {
+                continue;
+            }
+            bool sameKind = this.bookmarkDragIsQuickAccess
+                ? data is QuickAccessItem
+                : data is BrowserBookmarkItemViewModel;
+            if (!sameKind)
+            {
+                continue;
+            }
+            Point? origin = container.TranslatePoint(new Point(0, 0), this.BookmarkBarBorder);
+            if (origin == null)
+            {
+                continue;
+            }
+            if (point.X > origin.Value.X + container.Bounds.Width / 2.0)
+            {
+                countLeft++;
+            }
+        }
+        this.bookmarkDropIndex = countLeft;
+        this.BookmarkDropIndicator.Margin = new Thickness(e.GetPosition(this).X, 2, 0, 0);
+        this.BookmarkDropIndicator.IsVisible = true;
+        e.Handled = true;
+    }
+
+    /// <summary>收藏栏松开：把拖动项插入目标位置并持久化保存顺序。</summary>
+    private void OnBookmarkBarPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (this.dragBookmarkItem == null)
+        {
+            return;
+        }
+        object dragged = this.dragBookmarkItem;
+        bool wasActive = this.bookmarkDragActive;
+        int dropIndex = this.bookmarkDropIndex;
+        bool isQuickAccess = this.bookmarkDragIsQuickAccess;
+        this.ResetBookmarkDrag();
+        if (!wasActive)
+        {
+            return;
+        }
+        e.Pointer.Capture(null);
+        e.Handled = true;
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+        string beforeOrder = isQuickAccess
+            ? string.Join("|", viewModel.QuickAccessItems.Select(item => item.Path))
+            : string.Join("|", viewModel.BrowserBookmarkBarItems.Select(item => item.Name));
+        string target = isQuickAccess
+            ? (dragged as QuickAccessItem)?.Path ?? "快捷访问项"
+            : (dragged as BrowserBookmarkItemViewModel)?.Name ?? "网页书签";
+        if (isQuickAccess)
+        {
+            if (dragged is QuickAccessItem quick)
+            {
+                int fromIndex = viewModel.QuickAccessItems.IndexOf(quick);
+                if (fromIndex >= 0)
+                {
+                    viewModel.ReorderQuickAccessItem(fromIndex, dropIndex);
+                }
+            }
+        }
+        else if (dragged is BrowserBookmarkItemViewModel web)
+        {
+            int fromIndex = viewModel.BrowserBookmarkBarItems.IndexOf(web);
+            if (fromIndex >= 0)
+            {
+                viewModel.ReorderWebBookmarkItem(fromIndex, dropIndex);
+            }
+        }
+        string afterOrder = isQuickAccess
+            ? string.Join("|", viewModel.QuickAccessItems.Select(item => item.Path))
+            : string.Join("|", viewModel.BrowserBookmarkBarItems.Select(item => item.Name));
+        if (beforeOrder == afterOrder)
+        {
+            UserActionLog.NoChange("拖动收藏栏排序", "收藏栏", target,
+                "顺序未发生变化，保持原样", "目标序号=" + dropIndex);
+        }
+        else
+        {
+            UserActionLog.Success("拖动收藏栏排序", "收藏栏", target,
+                "已调整顺序并持久化保存", "目标序号=" + dropIndex);
+        }
+    }
+
+    /// <summary>判断按下位置是否属于收藏栏的「× 取消固定 / 移除书签」按钮。</summary>
+    private bool IsBookmarkUnpinButton(Visual source)
+    {
+        Visual? current = source;
+        while (current != null)
+        {
+            if (current is Button button)
+            {
+                string? tip = ToolTip.GetTip(button) as string;
+                return tip == "取消固定" || tip == "移除书签";
+            }
+            current = current.GetVisualParent();
+        }
+        return false;
+    }
+
+    /// <summary>向上查找收藏栏条目容器，并区分快捷访问与网页书签。</summary>
+    private Panel? FindBookmarkContainer(Visual source, out bool isQuickAccess)
+    {
+        isQuickAccess = false;
+        Visual? current = source;
+        while (current != null)
+        {
+            if (current is Panel panel && (panel.DataContext is QuickAccessItem || panel.DataContext is BrowserBookmarkItemViewModel))
+            {
+                Visual? parent = panel.GetVisualParent();
+                while (parent != null)
+                {
+                    if (parent is ItemsControl bar)
+                    {
+                        if (object.ReferenceEquals(bar, this.QuickAccessItemsBar))
+                        {
+                            isQuickAccess = true;
+                            return panel;
+                        }
+                        return object.ReferenceEquals(bar, this.WebBookmarkItemsBar) ? panel : null;
+                    }
+                    parent = parent.GetVisualParent();
+                }
+                return null;
+            }
+            current = current.GetVisualParent();
+        }
+        return null;
+    }
+
+    private void ResetBookmarkDrag()
+    {
+        this.dragBookmarkItem = null;
+        this.bookmarkDragActive = false;
+        this.bookmarkDropIndex = -1;
+        this.BookmarkDropIndicator.IsVisible = false;
     }
 
     /// <summary>徽标点击：回到此电脑。</summary>
@@ -2093,14 +2632,14 @@ public partial class MainWindow : Window
         }
         this.navSyncing = true;
         QuickAccessItem? match = viewModel.MatchNavByPath(viewModel.SelectedFileTab?.CurrentPath);
-        this.PinnedNavList.SelectedItem = match != null && viewModel.QuickAccessItems.Contains(match) ? match : null;
+        this.PinnedNavList.SelectedItem = match != null && viewModel.SystemQuickAccessItems.Contains(match) ? match : null;
         this.PcNavList.SelectedItem = match != null && viewModel.ThisPcItems.Contains(match) ? match : null;
         this.navSyncing = false;
     }
 
     // ======== 工具栏（TabX 同款按钮组） ========
 
-    /// <summary>构建「复制」按钮的二级变体菜单（单击复制文件，悬停 / 单击均可展开）。</summary>
+    /// <summary>构建「复制」按钮的二级变体菜单（单击必定执行复制文件，单击与悬停均可展开）。</summary>
     private void InitializeCopyVariantFlyout()
     {
         MenuFlyout flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
@@ -2111,7 +2650,7 @@ public partial class MainWindow : Window
             ("复制", "files"),
             ("复制文件所在路径", "dir"),
             ("复制文件完整路径", "full"),
-            ("复制文件名称", "name"),
+            ("复制文件名称（不带扩展名）", "name"),
             ("复制文件名称（带扩展名）", "nameext"),
         };
         foreach ((string header, string tag) in variants)
@@ -2121,22 +2660,76 @@ public partial class MainWindow : Window
             flyout.Items.Add(item);
         }
         this.copyVariantFlyout = flyout;
+        DispatcherTimer hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+        hoverTimer.Tick += (_, _) =>
+        {
+            hoverTimer.Stop();
+            if (this.copyVariantFlyout != null && !this.copyVariantFlyoutOpen && this.CopyToolButton.IsPointerOver)
+            {
+                this.copyVariantFlyout.ShowAt(this.CopyToolButton);
+                UiLogger.Log("程序行为", "悬停工具栏复制按钮：结果=已展开复制变体二级菜单");
+            }
+        };
+        this.copyVariantHoverTimer = hoverTimer;
     }
 
-    /// <summary>鼠标悬停「复制」按钮：展开复制变体二级菜单。</summary>
+    /// <summary>鼠标悬停「复制」按钮：延迟展开变体菜单；按下左键时立即取消，避免吞掉复制点击。</summary>
     private void OnCopyToolButtonPointerEntered(object? sender, PointerEventArgs e)
     {
-        if (sender is Button button && this.copyVariantFlyout != null && !this.copyVariantFlyoutOpen)
+        if (this.copyVariantFlyout != null && !this.copyVariantFlyoutOpen)
         {
-            this.copyVariantFlyout.ShowAt(button);
-            UiLogger.Log("程序行为", "悬停工具栏复制按钮：结果=已展开复制变体二级菜单");
+            this.copyVariantHoverTimer?.Stop();
+            this.copyVariantHoverTimer?.Start();
         }
     }
 
-    /// <summary>工具栏「复制」按钮单击：先执行默认复制文件，再展开复制变体二级菜单。</summary>
+    /// <summary>鼠标离开「复制」按钮：取消尚未触发的悬停展开。</summary>
+    private void OnCopyToolButtonPointerExited(object? sender, PointerEventArgs e)
+    {
+        this.copyVariantHoverTimer?.Stop();
+    }
+
+    /// <summary>
+    /// 左键按下「复制」按钮：先取消悬停展开并关闭已展开的变体菜单，随后必定执行默认「复制文件」，
+    /// 避免菜单的「点击外部关闭」逻辑吞掉本次点击；再延迟展开变体菜单，保证单击同时具备复制与展开两种效果。
+    /// </summary>
+    private void OnCopyToolButtonPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+        this.copyVariantHoverTimer?.Stop();
+        if (this.copyVariantFlyoutOpen)
+        {
+            this.copyVariantFlyout?.Hide();
+        }
+        this.copyButtonCopyTicks = DateTime.UtcNow.Ticks;
+        _ = this.CopySelectionAsync("files", "复制");
+        UiLogger.Log("程序行为", "按下工具栏复制按钮：结果=已执行默认复制文件（不受二级菜单展开状态影响）");
+        DispatcherTimer reopenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        EventHandler? reopenHandler = null;
+        reopenHandler = (_, _) =>
+        {
+            reopenTimer.Stop();
+            reopenTimer.Tick -= reopenHandler;
+            if (this.copyVariantFlyout != null && !this.copyVariantFlyoutOpen && this.CopyToolButton.IsPointerOver)
+            {
+                this.copyVariantFlyout.ShowAt(this.CopyToolButton);
+                UiLogger.Log("程序行为", "点击工具栏复制按钮：结果=复制后已展开复制变体二级菜单");
+            }
+        };
+        reopenTimer.Tick += reopenHandler;
+        reopenTimer.Start();
+    }
+
+    /// <summary>工具栏「复制」按钮单击：若 PointerPressed 已执行默认复制则不重复执行，并确保展开变体二级菜单。</summary>
     private async void OnToolbarCopyClick(object? sender, RoutedEventArgs e)
     {
-        await this.CopySelectionAsync("files", "复制");
+        if (DateTime.UtcNow.Ticks - this.copyButtonCopyTicks >= TimeSpan.FromSeconds(1).Ticks)
+        {
+            await this.CopySelectionAsync("files", "复制");
+        }
         if (sender is Button button && this.copyVariantFlyout != null && !this.copyVariantFlyoutOpen)
         {
             this.copyVariantFlyout.ShowAt(button);
@@ -2163,6 +2756,8 @@ public partial class MainWindow : Window
             }
             tab.SetViewMode(mode);
             UiLogger.Log("程序行为", "点击查看菜单视图模式：视图模式=" + item.Header + " 结果=已切换当前标签视图");
+            UserActionLog.Success("切换视图模式", "查看菜单", item.Header?.ToString() ?? mode.ToString(),
+                "已切换当前标签视图并刷新列表");
         }
     }
 
@@ -2507,33 +3102,65 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>标签右键菜单：关闭该标签。</summary>
+    /// <summary>标签右键菜单：关闭该标签（任意标签类型）。</summary>
     private void OnTabMenuClose(object? sender, RoutedEventArgs e)
     {
-        if (sender is MenuItem menuItem && menuItem.DataContext is FileTabViewModel tab)
+        if (sender is MenuItem menuItem && menuItem.DataContext is object tab)
         {
             UiLogger.Log("程序行为", "点击标签菜单关闭标签：" + this.DescribeTab(tab) + " 结果=已请求关闭该标签");
             this.CloseCurrentTab(tab);
         }
     }
 
-    /// <summary>标签右键菜单：关闭其他全部文件标签。</summary>
+    /// <summary>标签右键菜单：关闭除该标签外的全部标签（任意标签类型）。</summary>
     private void OnTabMenuCloseOthers(object? sender, RoutedEventArgs e)
     {
-        if (sender is MenuItem menuItem && menuItem.DataContext is FileTabViewModel tab)
+        this.CloseTabRangeFromMenu(sender, "Others", "关闭其他标签");
+    }
+
+    /// <summary>标签右键菜单：关闭该标签左侧的全部标签。</summary>
+    private void OnTabMenuCloseLeft(object? sender, RoutedEventArgs e)
+    {
+        this.CloseTabRangeFromMenu(sender, "Left", "关闭左侧标签");
+    }
+
+    /// <summary>标签右键菜单：关闭该标签右侧的全部标签。</summary>
+    private void OnTabMenuCloseRight(object? sender, RoutedEventArgs e)
+    {
+        this.CloseTabRangeFromMenu(sender, "Right", "关闭右侧标签");
+    }
+
+    /// <summary>标签右键菜单：关闭全部标签并保留一个此电脑必要标签。</summary>
+    private void OnTabMenuCloseAll(object? sender, RoutedEventArgs e)
+    {
+        this.CloseTabRangeFromMenu(sender, "All", "关闭所有标签");
+    }
+
+    /// <summary>统一的标签右键批量关闭入口：覆盖全部标签类型，写入「用户操作 → 程序响应」日志。</summary>
+    private void CloseTabRangeFromMenu(object? sender, string range, string operationName)
+    {
+        if (sender is not MenuItem menuItem || menuItem.DataContext is not object tab)
         {
-            MainWindowViewModel? viewModel = this.ViewModel;
-            if (viewModel == null)
-            {
-                UiLogger.Log("程序行为", "点击标签菜单关闭其他标签：当前没有可用的主窗口视图模型，未关闭");
-                return;
-            }
-            int closableCount = viewModel.Tabs.Count(item => item is FileTabViewModel file
-                && !object.ReferenceEquals(file, tab));
-            viewModel.CloseOtherTabs(tab);
-            UiLogger.Log("程序行为", "点击标签菜单关闭其他标签：保留标签=" + this.DescribeTab(tab)
-                + " 结果=" + (closableCount == 0 ? "没有其他文件标签，未关闭任何标签" : "已关闭其他文件标签数=" + closableCount));
+            UiLogger.Log("程序行为", "点击标签菜单" + operationName + "：未取到右键标签，未执行");
+            UserActionLog.Failure(operationName, "标签右键菜单", "未知标签", "未取到右键标签，未执行关闭");
+            return;
         }
+        MainWindowViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            UiLogger.Log("程序行为", "点击标签菜单" + operationName + "：当前没有可用的主窗口视图模型，未关闭");
+            UserActionLog.Failure(operationName, "标签右键菜单", this.DescribeTab(tab), "主窗口视图模型未就绪，未关闭");
+            return;
+        }
+        string target = this.DescribeTab(tab);
+        int closed = viewModel.CloseTabsInRange(tab, range);
+        UiLogger.Log("程序行为", "点击标签菜单" + operationName + "：右键标签=" + target
+            + " 实际关闭数=" + closed + " 剩余标签数=" + viewModel.Tabs.Count
+            + " 结果=" + (closed == 0 ? "区间内没有其他标签，未关闭" : "已关闭并切换活动标签"));
+        UserActionLog.Record(operationName, "标签右键菜单", target,
+            closed == 0 ? "未变化" : "成功",
+            closed == 0 ? "区间内没有其他标签，标签未变化" : "已关闭区间内标签并切换活动标签",
+            "关闭数=" + closed + " 剩余标签数=" + viewModel.Tabs.Count);
     }
 
     /// <summary>标签右键菜单：固定 / 取消固定该标签。</summary>
@@ -2544,6 +3171,13 @@ public partial class MainWindow : Window
             this.ViewModel?.TogglePinTab(tab);
             UiLogger.Log("程序行为", "点击标签菜单固定标签：" + this.DescribeTab(tab)
                 + " 结果=" + (tab.IsPinned ? "已固定并移动到标签条最前" : "已取消固定"));
+            UserActionLog.Success("切换标签固定状态", "标签右键菜单", this.DescribeTab(tab),
+                tab.IsPinned ? "已固定并移动到标签条最前" : "已取消固定");
+        }
+        else if (sender is MenuItem other && other.DataContext is object nonFile)
+        {
+            UserActionLog.NoChange("切换标签固定状态", "标签右键菜单", this.DescribeTab(nonFile),
+                "固定仅适用于文件标签，当前标签类型不支持固定");
         }
     }
 
@@ -2595,6 +3229,8 @@ public partial class MainWindow : Window
         viewModel.SaveSettingsAndApply();
         UiLogger.Log("程序行为", "点击显示隐藏文件按钮：结果=隐藏文件切换为"
             + (viewModel.Settings.ShowHiddenFiles ? "显示" : "隐藏") + "，设置已保存并应用到全部标签");
+        UserActionLog.Success("切换隐藏文件显示", "工具栏", "显示隐藏文件按钮",
+            "已切换为" + (viewModel.Settings.ShowHiddenFiles ? "显示" : "隐藏") + "并应用到全部标签，设置已保存");
     }
 
     private void OnToolbarInfoPaneClick(object? sender, RoutedEventArgs e)
@@ -3334,6 +3970,8 @@ public partial class MainWindow : Window
             this.AddressRow.ColumnDefinitions[2].Width = hideFolderControls ? new GridLength(0) : new GridLength(240);
         }
         this.UpdateBookmarkIndicator();
+        // 浏览器标签不提供 IDE / 文件夹模式切换，网页/文件模式变化时同步刷新按钮可见性
+        viewModel?.RefreshIdeToggleAvailability();
     }
 
     /// <summary>刷新地址栏收藏星标状态（当前网页是否已在网页书签库）。</summary>
@@ -3347,7 +3985,7 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>标签菜单 / 加号右键菜单：新建网页标签。</summary>
+    /// <summary>标签右键菜单项：新建网页标签（「+」按钮右键不弹菜单，直接新建）。</summary>
     private void OnTabMenuNewWebTab(object? sender, RoutedEventArgs e)
     {
         MainWindowViewModel? viewModel = this.ViewModel;
@@ -3682,17 +4320,20 @@ public partial class MainWindow : Window
                     if (tab.TryOpenAddressInput(input, out string commandMessage))
                     {
                         UiLogger.Log("导航行为", "地址栏回车：目标=" + input + " 类型=Command 结果=" + commandMessage);
+                        UserActionLog.Success("地址栏跳转", "地址栏", input, "已启动外部命令", "类型=Command");
                     }
                     else
                     {
                         UiLogger.Log("导航行为", "地址栏回车：目标=" + input + " 类型=Command 结果=未能启动命令，保持当前内容不变");
+                        UserActionLog.Failure("地址栏跳转", "地址栏", input, "未能启动命令，当前内容未变化", "类型=Command");
                     }
                 }
                 else if (locationTab != null && classified.Kind != BrowserAddressKind.FilePath)
                 {
                     locationTab.NavigateInput(input, searchTemplate);
-                    UiLogger.Log("导航行为", "地址栏回车：目标=" + input + " 类型=" + classified.Kind
-                        + " 结果=" + (classified.Kind == BrowserAddressKind.Url ? "已在内置浏览器打开" : "已按搜索词打开"));
+                    string response = classified.Kind == BrowserAddressKind.Url ? "已在内置浏览器打开" : "已按搜索词打开";
+                    UiLogger.Log("导航行为", "地址栏回车：目标=" + input + " 类型=" + classified.Kind + " 结果=" + response);
+                    UserActionLog.Success("地址栏跳转", "地址栏", input, response, "类型=" + classified.Kind);
                 }
                 else
                 {
@@ -3705,17 +4346,20 @@ public partial class MainWindow : Window
                     if (tab.TryOpenAddressInput(targetInput, out string launchMessage))
                     {
                         UiLogger.Log("导航行为", "地址栏回车：目标=" + targetInput + " 类型=" + classified.Kind + " 结果=" + launchMessage);
+                        UserActionLog.Success("地址栏跳转", "地址栏", targetInput, launchMessage, "类型=" + classified.Kind);
                     }
                     else
                     {
                         UiLogger.Log("导航行为", "地址栏回车：目标路径=" + targetInput + " 结果=已在当前标签打开");
                         tab.OpenPath(classified.Target.Length > 0 ? classified.Target : input);
+                        UserActionLog.Success("地址栏跳转", "地址栏", targetInput, "已在当前标签打开目标路径", "类型=" + classified.Kind);
                     }
                 }
             }
             else
             {
                 UiLogger.Log("导航行为", "地址栏回车：输入路径为空或当前没有文件标签，未跳转");
+                UserActionLog.NoChange("地址栏跳转", "地址栏", pathText ?? "空", "输入为空或没有可承载的文件标签，未跳转");
             }
             // 回车后退出编辑模式，恢复面包屑显示
             this.ExitAddressEditMode();
@@ -3819,6 +4463,9 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>搜索筛选响应日志的最近写入时间（连续输入时按 300 毫秒节流，不逐字刷日志）。</summary>
+    private DateTime lastSearchFilterLogUtc;
+
     private void OnSearchTextChanged(object? sender, TextChangedEventArgs e)
     {
         FileTabViewModel? tab = this.ViewModel?.SelectedFileTab;
@@ -3826,8 +4473,16 @@ public partial class MainWindow : Window
         {
             string searchText = this.SearchBox.Text ?? string.Empty;
             tab.SearchText = searchText;
+            string response = searchText.Length == 0 ? "已清除筛选，显示当前目录全部条目" : "已按关键字筛选当前目录列表";
             UiLogger.Log("程序行为", "搜索框内容变化：搜索关键字=" + (searchText.Length == 0 ? "空" : searchText)
-                + " 结果=" + (searchText.Length == 0 ? "已清除筛选，显示当前目录全部条目" : "已按关键字筛选当前目录列表"));
+                + " 结果=" + response);
+            DateTime now = DateTime.UtcNow;
+            if ((now - this.lastSearchFilterLogUtc).TotalMilliseconds >= 300 || searchText.Length == 0)
+            {
+                this.lastSearchFilterLogUtc = now;
+                UserActionLog.Success("筛选当前目录", "搜索框", searchText.Length == 0 ? "空" : searchText,
+                    response, "可见条目数=" + tab.VisibleRows.Count);
+            }
         }
     }
 
@@ -3855,7 +4510,10 @@ public partial class MainWindow : Window
         {
             return;
         }
+        string tabDescription = this.DescribeTab(tab);
         viewModel.CloseTab(tab);
+        UserActionLog.Success("关闭标签", "标签栏", tabDescription,
+            "已关闭该标签并更新标签栏", "剩余标签数=" + viewModel.Tabs.Count);
         if (viewModel.Tabs.Count == 0)
         {
             this.Close();

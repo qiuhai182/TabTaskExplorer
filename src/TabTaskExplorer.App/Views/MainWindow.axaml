@@ -14,6 +14,27 @@
         DragDrop.AllowDrop="True"
         KeyDown="OnWindowKeyDown">
 
+  <Window.Resources>
+    <!-- 所有标签页共用的右键菜单：不区分文件夹、网页、播放列表、截图录屏、设置等标签类型，
+         关闭当前 / 其他 / 左侧 / 右侧 / 全部对任意标签一视同仁 -->
+    <ContextMenu x:Key="TabItemContextMenu">
+      <MenuItem Header="新建标签" Click="OnTabMenuNewTab" />
+      <MenuItem Header="新建网页标签" Click="OnTabMenuNewWebTab" />
+      <MenuItem Header="新建比对标签" Click="OnCompareClick" />
+      <MenuItem Header="复制当前标签" Click="OnTabMenuDuplicate" />
+      <MenuItem Header="添加到书签栏" Click="OnTabMenuAddToBookmarks" />
+      <Separator />
+      <MenuItem Header="关闭当前标签" Click="OnTabMenuClose" />
+      <MenuItem Header="关闭其他标签" Click="OnTabMenuCloseOthers" />
+      <MenuItem Header="关闭左侧标签" Click="OnTabMenuCloseLeft" />
+      <MenuItem Header="关闭右侧标签" Click="OnTabMenuCloseRight" />
+      <MenuItem Header="关闭所有标签" Click="OnTabMenuCloseAll" />
+      <Separator />
+      <MenuItem Header="固定 / 取消固定标签" Click="OnTabMenuTogglePin" />
+      <MenuItem Header="粘贴" Click="OnTabMenuPasteClick" />
+    </ContextMenu>
+  </Window.Resources>
+
   <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
 
     <!-- ===== 行 0：TabX 风格标题栏（36px，标签条融入标题栏） ===== -->
@@ -45,24 +66,12 @@
                 <Setter Property="MinHeight" Value="28" />
                 <Setter Property="Padding" Value="0" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="ContextMenu" Value="{StaticResource TabItemContextMenu}" />
               </ControlTheme>
             </ListBox.ItemContainerTheme>
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <Grid ColumnDefinitions="Auto,*,Auto" Margin="8,0,4,0" Height="28" DoubleTapped="OnTabHeaderDoubleTapped">
-                  <Grid.ContextMenu>
-                    <ContextMenu>
-                      <MenuItem Header="新建标签" Click="OnTabMenuNewTab" />
-                      <MenuItem Header="新建网页标签" Click="OnTabMenuNewWebTab" />
-                      <MenuItem Header="新建比对标签" Click="OnCompareClick" />
-                      <MenuItem Header="复制当前标签" Click="OnTabMenuDuplicate" />
-                      <MenuItem Header="添加到书签栏" Click="OnTabMenuAddToBookmarks" />
-                      <MenuItem Header="关闭当前标签" Click="OnTabMenuClose" />
-                      <MenuItem Header="关闭其他标签" Click="OnTabMenuCloseOthers" />
-                      <MenuItem Header="固定 / 取消固定标签" Click="OnTabMenuTogglePin" />
-                      <MenuItem Header="粘贴" Click="OnTabMenuPasteClick" />
-                    </ContextMenu>
-                  </Grid.ContextMenu>
                   <Panel Grid.Column="0" Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center">
                     <views:FileTypeIcon Width="14" Height="14" Category="folder"
                                        IsVisible="{Binding !IsWebMode}" />
@@ -83,16 +92,13 @@
             </ListBox.ItemTemplate>
           </ListBox>
 
-          <!-- 新建标签：紧跟最后一个标签右侧；标签过多时贴住右侧边界 -->
-          <Button Grid.Column="1" Classes="nav" Width="28" Height="28" Padding="0" Margin="2,0,6,0"
+          <!-- 新建标签：左键直接新建文件夹标签，右键按下即直接新建网页标签（完全不弹菜单/浮层） -->
+          <Button Grid.Column="1" x:Name="NewTabButton" Classes="nav" Width="28" Height="28" Padding="0" Margin="2,0,6,0"
                   HorizontalAlignment="Left"
                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                  VerticalAlignment="Center" Click="OnNewTabClick" ToolTip.Tip="新建标签 (Ctrl+T)，右键新建网页标签">
-            <Button.ContextMenu>
-              <ContextMenu>
-                <MenuItem Header="新建网页标签" Click="OnTabMenuNewWebTab" />
-              </ContextMenu>
-            </Button.ContextMenu>
+                  VerticalAlignment="Center" Click="OnNewTabClick" PointerPressed="OnNewTabButtonPointerPressed"
+                  PointerReleased="OnNewTabButtonPointerReleased" ContextRequested="OnNewTabButtonContextRequested"
+                  ToolTip.Tip="左键新建文件夹标签 (Ctrl+T)，右键新建网页标签">
             <views:VectorIcon Kind="plus" Width="14" Height="14" Thickness="1.7"
                               IconBrush="{DynamicResource TextMutedBrush}" />
           </Button>
@@ -120,7 +126,8 @@
           </Button>
           <Button Classes="nav" Width="28" Height="28" Padding="0"
                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                  VerticalAlignment="Center" Click="OnToggleIdeModeClick" ToolTip.Tip="IDE 模式 / 资源管理器模式">
+                  VerticalAlignment="Center" Click="OnToggleIdeModeClick" ToolTip.Tip="IDE 模式 / 文件夹模式"
+                  IsVisible="{Binding IsIdeToggleAvailable}">
             <views:VectorIcon Kind="code" Width="15" Height="15" Thickness="1.6"
                               IconBrush="{DynamicResource TextMutedBrush}" />
           </Button>
@@ -164,10 +171,10 @@
           <views:VectorIcon Kind="minimize" Width="14" Height="14" Thickness="1.5"
                             IconBrush="{DynamicResource TextMutedBrush}" />
         </Button>
-        <Button Grid.Column="11" Classes="nav caption" Width="40" Height="36" Padding="0"
+        <Button x:Name="MaximizeButton" Grid.Column="11" Classes="nav caption" Width="40" Height="36" Padding="0"
                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                Click="OnMaximizeClick" ToolTip.Tip="最大化">
-          <views:VectorIcon Kind="maximize" Width="12" Height="12" Thickness="1.4"
+                Click="OnMaximizeClick" ToolTip.Tip="最大化" PointerEntered="OnMaximizeButtonPointerEntered">
+          <views:VectorIcon x:Name="MaximizeIcon" Kind="maximize" Width="12" Height="12" Thickness="1.4"
                             IconBrush="{DynamicResource TextMutedBrush}" />
         </Button>
         <Button Grid.Column="12" Classes="nav caption closecaption" Width="40" Height="36" Padding="0"
@@ -180,15 +187,16 @@
     </Border>
 
     <!-- ===== 行 1：TabX 书签栏（本地快捷访问固定项 + 网页书签混合展示） ===== -->
-    <Border Grid.Row="1" Background="{DynamicResource BookmarkBarBrush}" BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="0,0,0,1"
-            IsVisible="{Binding IsBookmarkBarVisible}">
+    <Border x:Name="BookmarkBarBorder" Grid.Row="1" Background="{DynamicResource BookmarkBarBrush}" BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="0,0,0,1"
+            IsVisible="{Binding IsBookmarkBarVisible}"
+            PointerPressed="OnBookmarkBarPointerPressed" PointerMoved="OnBookmarkBarPointerMoved" PointerReleased="OnBookmarkBarPointerReleased">
       <StackPanel Orientation="Horizontal" Spacing="4" Margin="8,2">
         <views:VectorIcon Kind="bookmark" Width="18" Height="18" Thickness="1.6"
                           IconBrush="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
         <TextBlock Text=" 可拖动常用文件/文档/文件夹到此，创建成书签，以便能快速找到并打开"
                          FontSize="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
                          IsVisible="{Binding HasNoBookmarks}" />
-        <ItemsControl ItemsSource="{Binding QuickAccessItems}">
+        <ItemsControl x:Name="QuickAccessItemsBar" ItemsSource="{Binding QuickAccessItems}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <StackPanel Orientation="Horizontal" />
@@ -220,7 +228,7 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
         <!-- 网页书签：根书签直接显示为按钮，文件夹点击后以菜单展开层级 -->
-        <ItemsControl ItemsSource="{Binding BrowserBookmarkBarItems}">
+        <ItemsControl x:Name="WebBookmarkItemsBar" ItemsSource="{Binding BrowserBookmarkBarItems}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <StackPanel Orientation="Horizontal" />
@@ -256,7 +264,8 @@
     <!-- ===== 行 2：工具栏（TabX 同款：图标 + 文字） ===== -->
     <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="2" Margin="6,2,6,2"
                 IsVisible="{Binding IsExplorerMode}">
-      <Button Classes="nav tool" Click="OnToggleIdeModeClick" ToolTip.Tip="切换到 IDE 模式">
+      <Button Classes="nav tool" Click="OnToggleIdeModeClick" ToolTip.Tip="切换到 IDE 模式"
+              IsVisible="{Binding IsIdeToggleAvailable}">
         <StackPanel Orientation="Horizontal" Spacing="5">
           <views:VectorIcon Kind="code" Width="14" Height="14" Thickness="1.6"
                             IconBrush="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
@@ -287,6 +296,8 @@
       <!-- 复制按钮：单击即执行默认「复制文件」，同时单击与鼠标悬停都会展开路径 / 名称等复制变体二级菜单 -->
       <Button x:Name="CopyToolButton" Classes="nav tool" Click="OnToolbarCopyClick"
               PointerEntered="OnCopyToolButtonPointerEntered"
+              PointerExited="OnCopyToolButtonPointerExited"
+              PointerPressed="OnCopyToolButtonPointerPressed"
               ToolTip.Tip="复制勾选条目；单击或悬停展开复制变体菜单（路径 / 完整路径 / 名称）">
         <StackPanel Orientation="Horizontal" Spacing="5">
           <views:VectorIcon Kind="copy" Width="14" Height="14" Thickness="1.6"
@@ -476,7 +487,7 @@
                                 IconBrush="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
               <TextBlock Text="快捷访问" FontWeight="Medium" Foreground="{DynamicResource AccentGlyphBrush}" VerticalAlignment="Center" />
             </StackPanel>
-            <ListBox x:Name="PinnedNavList" Classes="navlist" ItemsSource="{Binding QuickAccessItems}" SelectionMode="Single"
+            <ListBox x:Name="PinnedNavList" Classes="navlist" ItemsSource="{Binding SystemQuickAccessItems}" SelectionMode="Single"
                      Background="Transparent" BorderThickness="0" SelectionChanged="OnNavSelectionChanged"
                      PointerReleased="OnNavPointerReleased">
               <ListBox.ItemTemplate>
@@ -710,6 +721,21 @@
       <views:IdeShellView DataContext="{Binding IdeShell}" />
     </Panel>
     </Panel>
+
+    <!-- 标签与收藏栏拖动的可视指示：插入位置竖线、拖出预览浮层、收藏栏落点竖线 -->
+    <Border x:Name="TabDropIndicator" Grid.Row="0" IsVisible="False" IsHitTestVisible="False" ZIndex="100"
+            Width="2" Height="28" Margin="0,4,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"
+            Background="{DynamicResource AccentGlyphBrush}" CornerRadius="1" />
+    <Border x:Name="BookmarkDropIndicator" Grid.Row="1" IsVisible="False" IsHitTestVisible="False" ZIndex="100"
+            Width="2" Height="28" Margin="0,2,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"
+            Background="{DynamicResource AccentGlyphBrush}" CornerRadius="1" />
+    <Border x:Name="TabDragGhost" Grid.Row="0" IsVisible="False" IsHitTestVisible="False" ZIndex="101"
+            HorizontalAlignment="Left" VerticalAlignment="Top" Padding="8,4" MaxWidth="220"
+            Background="{DynamicResource ChromeBrush}" BorderBrush="{DynamicResource AccentGlyphBrush}"
+            BorderThickness="1" CornerRadius="4">
+      <TextBlock x:Name="TabDragGhostText" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"
+                 TextTrimming="CharacterEllipsis" />
+    </Border>
 
     <!-- ===== 行 5：状态栏（N 个项目 + 网页端服务地址；IDE 模式由 IDE 状态栏接管） ===== -->
     <Border Grid.Row="5" Background="{DynamicResource ChromeBrush}" BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="0,1,0,0"

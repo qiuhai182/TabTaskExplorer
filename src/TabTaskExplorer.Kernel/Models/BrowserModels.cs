@@ -113,6 +113,21 @@ public sealed class BrowserSessionLocation
     /// <summary>可选的标题提示。</summary>
     public string Title { get; set; } = string.Empty;
 
+    /// <summary>该标签上次切换后的 IDE 模式状态（全部标签均按此恢复，不修改默认模式设置）。</summary>
+    public bool IdeMode { get; set; } = false;
+
+    /// <summary>标签类型（空表示按 Kind 判定为普通文件夹/网页标签；其它写 ITabView.Kind 或 media/terminal/editor/transfer）。</summary>
+    public string TabType { get; set; } = string.Empty;
+
+    /// <summary>次要状态（如比对右侧路径、媒体类型、远程连接配置编号等）。</summary>
+    public string Value2 { get; set; } = string.Empty;
+
+    /// <summary>是否为固定标签页。</summary>
+    public bool IsPinned { get; set; } = false;
+
+    /// <summary>空白网页标签标记：地址为空但处于网页模式。</summary>
+    public bool IsWebTab { get; set; } = false;
+
     /// <summary>是否为网页位置。</summary>
     public bool IsUrl
     {

@@ -110,6 +110,27 @@ public partial class FileListPanel : UserControl
     /// <summary>条目与空白处右键菜单里系统菜单项占位子菜单的标记。</summary>
     private const string SystemMenuHostTag = "SystemMenuItemsHost";
 
+    /// <summary>列头临时筛选对应的列标识与按钮名。</summary>
+    private static readonly (string Field, string ButtonName)[] ColumnFilterFields = new (string, string)[]
+    {
+        ("Name", "FilterNameButton"),
+        ("Modified", "FilterModifiedButton"),
+        ("Type", "FilterTypeButton"),
+        ("Size", "FilterSizeButton"),
+        ("Attributes", "FilterAttributesButton")
+    };
+
+    /// <summary>列头筛选下拉按钮（按列标识索引）。</summary>
+    private readonly Dictionary<string, Button> columnFilterButtons =
+        new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>列头筛选下拉浮层（按列标识索引）。</summary>
+    private readonly Dictionary<string, Popup> columnFilterPopups =
+        new Dictionary<string, Popup>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>当前展开的列头筛选列标识。</summary>
+    private string? activeColumnFilterField;
+
     /// <summary>本程序行菜单命令编号：原生菜单里用固定编号回传，避开外壳菜单 1 到 0x7FFF 的编号段。</summary>
     private const int RowCommandOpen = 0x8001;
 
@@ -179,6 +200,12 @@ public partial class FileListPanel : UserControl
     /// <summary>空白处菜单命令：用 VS Code 打开当前目录。</summary>
     private const int BackgroundCommandVsCode = 0x810A;
 
+    /// <summary>空白处菜单命令：在当前目录打开 Windows cmd。</summary>
+    private const int BackgroundCommandCmd = 0x810B;
+
+    /// <summary>条目菜单命令：在当前目录打开 Windows cmd。</summary>
+    private const int RowCommandCmd = 0x810E;
+
     /// <summary>原生菜单正在构建或显示：重复右键直接忽略，防止多张菜单叠加。</summary>
     private bool nativeMenuActive;
 
@@ -204,6 +231,18 @@ public partial class FileListPanel : UserControl
     /// <summary>上次实测到的纵向滚动条宽度，用于按实测值调整表头右边距并避免重复刷日志。</summary>
     private double lastScrollBarWidth = -1.0;
 
+    /// <summary>正在应用自适应列宽时避免布局回调递归。</summary>
+    private bool isApplyingAutoFitColumns;
+
+    /// <summary>上次自适应列宽计算结果，用于避免重复写日志。</summary>
+    private string lastAutoFitWidths = string.Empty;
+
+    /// <summary>上次自适应列宽日志时间，用于节流。</summary>
+    private DateTime lastAutoFitLogTime = DateTime.MinValue;
+
+    /// <summary>上次自适应计算时表头可用宽度，避免同一宽度反复触发。</summary>
+    private double lastAutoFitAvailableWidth = -1.0;
+
     /// <summary>多选锚点：Shift 连选从此行开始。</summary>
     private int selectionAnchorIndex = -1;
 
@@ -216,6 +255,7 @@ public partial class FileListPanel : UserControl
         // 列表模板里的滚动条要等布局完成后才存在；图标视图的滚动条要等切换到图标视图后才创建，
         // 因此持续监听布局更新，把新出现的滚动条逐个改为常驻占位
         this.ListHost.LayoutUpdated += this.OnListHostLayoutUpdated;
+        this.HeaderGrid.LayoutUpdated += this.OnHeaderGridLayoutUpdated;
         this.Focusable = true;
         this.DataContextChanged += this.OnFileListDataContextChanged;
         this.AttachedToVisualTree += this.OnFileListAttachedToVisualTree;
@@ -363,7 +403,72 @@ public partial class FileListPanel : UserControl
             this.SelectRowAt(target, control, shift);
             e.Handled = true;
             UiLogger.Log("程序行为", "键盘移动选择：按键=" + e.Key + " 目标行序号=" + target + " 结果=已更新选择");
+            return;
         }
+        this.TryHandleTypeAhead(viewModel, e);
+    }
+
+    /// <summary>
+    /// 文件夹视图首字母循环定位（类似资源管理器 type-ahead）：按当前排序从当前行之后依次查找
+    /// 名称开头字母（忽略大小写）或中文拼音首字母匹配的项，找到后选中并滚动到可见；
+    /// 到达末尾后回到头部继续，一次按键前进一个匹配项。地址栏、搜索框等输入控件不受影响。
+    /// </summary>
+    private void TryHandleTypeAhead(FileTabViewModel viewModel, KeyEventArgs e)
+    {
+        if (e.Source is TextBox || e.Source is ComboBox || e.Source is Button || e.Source is MenuItem)
+        {
+            return;
+        }
+        KeyModifiers modifiers = e.KeyModifiers;
+        if (modifiers.HasFlag(KeyModifiers.Control) || modifiers.HasFlag(KeyModifiers.Alt)
+            || modifiers.HasFlag(KeyModifiers.Meta))
+        {
+            return;
+        }
+        char? letter = null;
+        if (e.Key >= Key.A && e.Key <= Key.Z)
+        {
+            letter = (char)('a' + (e.Key - Key.A));
+        }
+        else if (e.Key >= Key.D0 && e.Key <= Key.D9)
+        {
+            letter = (char)('0' + (e.Key - Key.D0));
+        }
+        else if (e.Key >= Key.NumPad0 && e.Key <= Key.NumPad9)
+        {
+            letter = (char)('0' + (e.Key - Key.NumPad0));
+        }
+        if (letter == null)
+        {
+            return;
+        }
+        IReadOnlyList<FileRow> rows = viewModel.VisibleRows;
+        if (rows.Count == 0)
+        {
+            return;
+        }
+        int current = this.selectionFocusIndex;
+        if (current < 0 || current >= rows.Count)
+        {
+            current = this.FirstSelectedIndex();
+        }
+        int match = FileTypeAhead.FindNextMatch(rows, current, letter.Value, row => row.DisplayName);
+        if (match < 0)
+        {
+            e.Handled = true;
+            UiLogger.Log("程序行为", "首字母循环定位：按键=" + letter.Value
+                + " 当前行序号=" + current + " 结果=无匹配项，保持当前选中");
+            UserActionLog.NoChange("首字母循环定位", "文件列表", "按键=" + letter.Value,
+                "无匹配项，保持当前选中", "当前行序号=" + current);
+            return;
+        }
+        this.SelectRowAt(match, false, false);
+        e.Handled = true;
+        UiLogger.Log("程序行为", "首字母循环定位：按键=" + letter.Value
+            + " 当前行序号=" + current + " 命中行序号=" + match
+            + " 命中名称=" + rows[match].DisplayName + " 结果=已选中并高亮");
+        UserActionLog.Success("首字母循环定位", "文件列表", "按键=" + letter.Value,
+            "已选中并高亮匹配项", "命中行序号=" + match + " 命中名称=" + rows[match].DisplayName);
     }
 
     /// <summary>鼠标按下条目时按资源管理器习惯更新选择：普通单击单选、Ctrl 切换、Shift 连选。</summary>
@@ -455,6 +560,236 @@ public partial class FileListPanel : UserControl
         }
     }
 
+    /// <summary>
+    /// 按表头列的实际宽度同步行内容总宽：行高亮与命中热区严格截止到最后一列右边缘，
+    /// 列宽拖动、列显隐切换与窗口尺寸变化都会实时跟随，右侧留白始终保持背景色。
+    /// </summary>
+    private void OnHeaderGridLayoutUpdated(object? sender, EventArgs e)
+    {
+        FileTabViewModel? viewModel = this.ViewModel;
+        if (viewModel == null || !viewModel.IsDetailsLayout)
+        {
+            return;
+        }
+        // 表头可用宽度变化（窗口缩放、信息窗格或滚动条占位变化）时再触发一次自适应，
+        // 避免每个布局帧都重复计算列宽造成布局循环
+        double width = this.HeaderGrid.Bounds.Width;
+        if (viewModel.AutoFitColumns && width > 100.0 && Math.Abs(width - this.lastAutoFitAvailableWidth) > 2.0)
+        {
+            this.lastAutoFitAvailableWidth = width;
+            Avalonia.Threading.Dispatcher.UIThread.Post(this.ApplyAutoFitColumnWidths,
+                Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+        double total = 0.0;
+        foreach (ColumnDefinition column in this.HeaderGrid.ColumnDefinitions)
+        {
+            total += column.ActualWidth;
+        }
+        if (total > 0.0)
+        {
+            viewModel.ContentRowWidth = total;
+        }
+    }
+
+    /// <summary>
+    /// 按表头文字、排序箭头、筛选按钮与当前可见各行的实际内容计算各列不截断宽度；
+    /// 用户手动拖动列宽后停止自动调整，双击列分隔线可恢复。
+    /// </summary>
+    private void ApplyAutoFitColumnWidths()
+    {
+        if (this.isApplyingAutoFitColumns)
+        {
+            return;
+        }
+        FileTabViewModel? viewModel = this.ViewModel;
+        if (viewModel == null || !viewModel.IsDetailsLayout || !viewModel.AutoFitColumns)
+        {
+            return;
+        }
+        double available = this.HeaderGrid.Bounds.Width;
+        int count = this.HeaderGrid.ColumnDefinitions.Count;
+        if (available <= 100 || count < 7)
+        {
+            return;
+        }
+        string[] fields = new string[] { "Name", "Modified", "Type", "Size", "Attributes" };
+        string[] labels = new string[] { "名称", "修改日期", "类型", "大小", "属性" };
+        TextBlock[] arrows = new TextBlock[] { this.ArrowName, this.ArrowModified, this.ArrowType, this.ArrowSize, this.ArrowAttributes };
+        Button[] filters = new Button[] { this.FilterNameButton, this.FilterModifiedButton, this.FilterTypeButton, this.FilterSizeButton, this.FilterAttributesButton };
+        bool[] visibles = new bool[] { viewModel.ShowNameColumn, viewModel.ShowModifiedColumn, viewModel.ShowTypeColumn,
+            viewModel.ShowSizeColumn, viewModel.ShowAttributesColumn };
+        double separatorWidth = 5.0;
+        foreach (Control child in this.HeaderGrid.Children)
+        {
+            if (child is Border border && border.Width <= 2)
+            {
+                separatorWidth = border.Width + border.Margin.Right;
+                break;
+            }
+        }
+        FontFamily rowFontFamily = this.FontFamily;
+        FontStyle rowFontStyle = this.FontStyle;
+        FontWeight rowFontWeight = FontWeight.Normal;
+        double rowFontSize = this.FontSize;
+        IReadOnlyList<FileRow> rows = viewModel.VisibleRows;
+        double[] widths = new double[count];
+        widths[0] = 30.0;
+        widths[1] = 26.0;
+        for (int i = 0; i < fields.Length; i++)
+        {
+            int columnIndex = i + 2;
+            if (!visibles[i])
+            {
+                widths[columnIndex] = 0.0;
+                continue;
+            }
+            Button? headerButton = null;
+            foreach (Control child in this.HeaderGrid.Children)
+            {
+                if (Grid.GetColumn(child) == columnIndex && child is Button button
+                    && string.Equals(button.Tag as string, fields[i], StringComparison.OrdinalIgnoreCase))
+                {
+                    headerButton = button;
+                    break;
+                }
+            }
+            FontFamily headerFontFamily = headerButton != null ? headerButton.FontFamily : rowFontFamily;
+            FontStyle headerFontStyle = headerButton != null ? headerButton.FontStyle : rowFontStyle;
+            FontWeight headerFontWeight = headerButton != null ? headerButton.FontWeight : FontWeight.Medium;
+            double headerFontSize = headerButton != null ? headerButton.FontSize : rowFontSize;
+            Thickness headerPadding = headerButton != null ? headerButton.Padding : new Thickness(8);
+            double headerTextWidth = FileListPanel.MeasureTextWidth(labels[i], headerFontFamily, headerFontStyle, headerFontWeight, headerFontSize);
+            double arrowWidth = arrows[i] != null
+                ? FileListPanel.MeasureTextWidth(arrows[i].Text ?? string.Empty, headerFontFamily, headerFontStyle, headerFontWeight, headerFontSize)
+                    + arrows[i].Margin.Left
+                : 0.0;
+            double filterWidth = filters[i] != null ? filters[i].Width + filters[i].Margin.Right : 0.0;
+            double headerRequired = headerPadding.Left + headerPadding.Right + headerTextWidth + arrowWidth
+                + filterWidth + separatorWidth + 4.0;
+
+            double maxRowTextWidth = 0.0;
+            for (int r = 0; r < rows.Count; r++)
+            {
+                FileRow row = rows[r];
+                string text = fields[i] switch
+                {
+                    "Name" => row.DisplayName,
+                    "Modified" => row.ModifiedText,
+                    "Type" => row.TypeText,
+                    "Size" => row.SizeText,
+                    _ => row.AttributesText
+                };
+                double measured = FileListPanel.MeasureTextWidth(text, rowFontFamily, rowFontStyle, rowFontWeight, rowFontSize);
+                if (measured > maxRowTextWidth)
+                {
+                    maxRowTextWidth = measured;
+                }
+            }
+            double rowRequired = maxRowTextWidth + 14.0 + separatorWidth;
+            widths[columnIndex] = Math.Max(headerRequired, rowRequired);
+        }
+        // 名称列沿用原界面上限，避免过宽窗口中无限制拉伸；其余列按内容不截断优先
+        widths[2] = Math.Min(Math.Max(widths[2], 150.0), Math.Min(560.0, available * 0.55));
+        for (int i = 3; i < count; i++)
+        {
+            if (widths[i] > 0)
+            {
+                widths[i] = Math.Max(widths[i], 80.0);
+            }
+        }
+        double total = 0.0;
+        for (int i = 0; i < count; i++)
+        {
+            total += widths[i];
+        }
+        if (total > available)
+        {
+            // 窗口偏窄时先压缩名称列，再按需压缩其他列，表头文字始终保持完整
+            double excess = total - available;
+            double nameReduction = Math.Min(excess, Math.Max(0.0, widths[2] - 120.0));
+            widths[2] -= nameReduction;
+            excess -= nameReduction;
+            if (excess > 0.0)
+            {
+                double shrinkable = 0.0;
+                for (int i = 3; i < count; i++)
+                {
+                    shrinkable += Math.Max(0.0, widths[i] - 80.0);
+                }
+                if (shrinkable > 0.0)
+                {
+                    double ratio = Math.Min(1.0, excess / shrinkable);
+                    for (int i = 3; i < count; i++)
+                    {
+                        widths[i] -= Math.Max(0.0, widths[i] - 80.0) * ratio;
+                    }
+                }
+            }
+        }
+        this.lastAutoFitAvailableWidth = available;
+        // 与视图模型保存的列宽字符串比较，避免布局取整造成的 ActualWidth 抖动引起反复回写
+        double[] current = new double[count];
+        string[] savedParts = (viewModel.ColumnWidths ?? string.Empty).Split(',');
+        for (int i = 0; i < count; i++)
+        {
+            double parsed;
+            current[i] = i < savedParts.Length && double.TryParse(savedParts[i],
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out parsed)
+                ? parsed
+                : this.HeaderGrid.ColumnDefinitions[i].ActualWidth;
+        }
+        bool changed = false;
+        for (int i = 0; i < count; i++)
+        {
+            if (Math.Abs(current[i] - widths[i]) > 0.5)
+            {
+                changed = true;
+                break;
+            }
+        }
+        if (!changed)
+        {
+            return;
+        }
+        string formatted = ColumnResize.FormatWidths(widths);
+        this.isApplyingAutoFitColumns = true;
+        try
+        {
+            viewModel.ApplyAutoFitWidths(widths);
+        }
+        finally
+        {
+            this.isApplyingAutoFitColumns = false;
+        }
+        if (formatted != this.lastAutoFitWidths && (DateTime.Now - this.lastAutoFitLogTime).TotalSeconds >= 2.0)
+        {
+            this.lastAutoFitWidths = formatted;
+            this.lastAutoFitLogTime = DateTime.Now;
+            UiLogger.Log("文件列表", "列宽按内容自适应完成：可见行数=" + rows.Count
+                + " 列宽=" + formatted + "像素 说明=按表头文字与当前可见行内容计算，不截断日期/类型/大小/属性");
+        }
+    }
+
+    /// <summary>用与界面一致的字体测量文本宽度，作为列宽自适应依据。</summary>
+    private static double MeasureTextWidth(string text, FontFamily fontFamily, FontStyle fontStyle,
+        FontWeight fontWeight, double fontSize)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return 0.0;
+        }
+        TextBlock probe = new TextBlock
+        {
+            Text = text,
+            FontFamily = fontFamily,
+            FontStyle = fontStyle,
+            FontWeight = fontWeight,
+            FontSize = fontSize
+        };
+        probe.Measure(Size.Infinity);
+        return probe.DesiredSize.Width;
+    }
+
     /// <summary>订阅当前文件标签的定位请求；DataContext 在标签模板复用时会切换，必须先退订旧实例。</summary>
     private void OnFileListDataContextChanged(object? sender, EventArgs e)
     {
@@ -479,6 +814,7 @@ public partial class FileListPanel : UserControl
     private void OnFileListAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         Avalonia.Threading.Dispatcher.UIThread.Post(this.RevealSelectedPathIfNeeded, Avalonia.Threading.DispatcherPriority.Loaded);
+        Avalonia.Threading.Dispatcher.UIThread.Post(this.ApplyAutoFitColumnWidths, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     private void OnAttachedTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -487,6 +823,13 @@ public partial class FileListPanel : UserControl
         {
             this.lastRevealedPath = null;
             Avalonia.Threading.Dispatcher.UIThread.Post(this.RevealSelectedPathIfNeeded,
+                Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+        if (e.PropertyName == nameof(FileTabViewModel.AutoFitColumns)
+            || e.PropertyName == nameof(FileTabViewModel.VisibleRows))
+        {
+            this.lastAutoFitAvailableWidth = -1.0;
+            Avalonia.Threading.Dispatcher.UIThread.Post(this.ApplyAutoFitColumnWidths,
                 Avalonia.Threading.DispatcherPriority.Loaded);
         }
     }
@@ -1449,6 +1792,13 @@ public partial class FileListPanel : UserControl
             // 非 Windows 平台或服务缺失：保持原有 Avalonia 菜单
             return;
         }
+
+        // 表头右键由 HeaderGrid 自身的「显示列」复选框菜单接管，不进入文件列表的原生外壳菜单流程
+        if (e.Source is Visual sourceVisual
+            && (ReferenceEquals(sourceVisual, this.HeaderGrid) || this.HeaderGrid.IsVisualAncestorOf(sourceVisual)))
+        {
+            return;
+        }
         if (this.nativeMenuActive)
         {
             e.Handled = true;
@@ -1515,6 +1865,9 @@ public partial class FileListPanel : UserControl
             + " 本程序命令数=" + request.Commands.Count
             + " 弹出位置=横坐标" + screenPoint.X + "、纵坐标" + screenPoint.Y
             + " 结果=已请求原生外壳菜单（系统项与第三方扩展随外壳加载）");
+        UserActionLog.Success("右键打开文件列表菜单", "文件列表",
+            isBackground ? "列表空白处(" + viewModel.CurrentPath + ")" : (contextRow == null ? "列表条目" : contextRow.FullPath),
+            "已弹出当前文件夹的原生右键菜单", "本程序命令数=" + request.Commands.Count + " 操作目标数=" + targets.Count);
         NativeContextMenuResult result;
         UiWatchdog.EnterStage("Shell 原生菜单");
         try
@@ -1601,9 +1954,7 @@ public partial class FileListPanel : UserControl
         List<NativeContextMenuCommand> commands = new List<NativeContextMenuCommand>();
         if (isBackground)
         {
-            // 刷新、粘贴、新建、排序和查看已由 Shell 提供，这里只放本程序独有的导航与开发工具。
-            AddNativeCommand(commands, BackgroundCommandNavigateUp, "返回上一级",
-                viewModel.CurrentPath.Length > 0, false);
+            // 打开类命令按自然语义聚在一起；导航类放在其后，以分隔线区分。
             if (viewModel.CanOpenTerminal)
             {
                 AddNativeCommand(commands, BackgroundCommandTerminal,
@@ -1614,6 +1965,13 @@ public partial class FileListPanel : UserControl
             {
                 AddNativeCommand(commands, BackgroundCommandVsCode, "用 VS Code 打开当前目录", true, false);
             }
+            if (viewModel.CanOpenLocalDevelopmentTools)
+            {
+                AddNativeCommand(commands, BackgroundCommandCmd, "在此打开 Windows cmd", true, false);
+            }
+            AddNativeSeparator(commands);
+            AddNativeCommand(commands, BackgroundCommandNavigateUp, "返回上一级",
+                viewModel.CurrentPath.Length > 0, false);
             return commands;
         }
         bool single = targets.Count == 1;
@@ -1645,6 +2003,10 @@ public partial class FileListPanel : UserControl
         {
             AddNativeCommand(commands, RowCommandVsCode,
                 single && !targets[0].IsDirectory ? "用 VS Code 打开此文件" : "用 VS Code 打开", true, false);
+        }
+        if (viewModel.CanOpenLocalDevelopmentTools)
+        {
+            AddNativeCommand(commands, RowCommandCmd, "在此打开 Windows cmd", true, false);
         }
         return commands;
     }
@@ -1764,6 +2126,10 @@ public partial class FileListPanel : UserControl
             case RowCommandVsCode:
             case BackgroundCommandVsCode:
                 this.OnMenuOpenVsCodeClick(senderItem, routedEventArgs);
+                break;
+            case RowCommandCmd:
+            case BackgroundCommandCmd:
+                this.OnMenuOpenCmdClick(senderItem, routedEventArgs);
                 break;
             case BackgroundCommandRefresh:
                 this.OnBackgroundRefreshClick(null, routedEventArgs);
@@ -2257,6 +2623,7 @@ public partial class FileListPanel : UserControl
     {
         MenuItem? terminal = FindMenuItemByTag(menu, "MenuOpenTerminal");
         MenuItem? vsCode = FindMenuItemByTag(menu, "MenuOpenVsCode");
+        MenuItem? cmd = FindMenuItemByTag(menu, "MenuOpenCmd");
         bool local = viewModel?.FileSystemProvider is Kernel.Services.DefaultFileSystemProvider
             && !string.IsNullOrWhiteSpace(viewModel.CurrentPath);
         if (terminal != null)
@@ -2269,6 +2636,11 @@ public partial class FileListPanel : UserControl
         {
             vsCode.IsVisible = local && viewModel!.CanOpenVsCode;
             vsCode.Header = row == null || row.IsDirectory ? "用 VS Code 打开" : "用 VS Code 打开此文件";
+        }
+        if (cmd != null)
+        {
+            cmd.IsVisible = local;
+            cmd.Header = "在此打开 Windows cmd";
         }
     }
 
@@ -2283,6 +2655,28 @@ public partial class FileListPanel : UserControl
         DevelopmentToolLaunchResult result = viewModel.OpenTerminal();
         if (!result.Success)
         {
+            viewModel.ShowMessage(result.Message);
+        }
+    }
+
+    /// <summary>Windows cmd 菜单：在当前目录启动系统 cmd 窗口。</summary>
+    private void OnMenuOpenCmdClick(object? sender, RoutedEventArgs e)
+    {
+        FileTabViewModel? viewModel = this.ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+        DevelopmentToolLaunchResult result = viewModel.OpenCmd();
+        if (result.Success)
+        {
+            UserActionLog.Success("在此打开 Windows cmd", "文件列表右键菜单",
+                viewModel.CurrentPath, "已在当前目录启动系统 cmd 窗口", "程序=" + result.ExecutablePath);
+        }
+        else
+        {
+            UserActionLog.Failure("在此打开 Windows cmd", "文件列表右键菜单",
+                viewModel.CurrentPath, result.Message);
             viewModel.ShowMessage(result.Message);
         }
     }
@@ -2468,6 +2862,7 @@ public partial class FileListPanel : UserControl
         if (viewModel == null || sender is not Button button || button.Tag is not string sortField)
         {
             UiLogger.Log("程序行为", "列表排序切换：视图模型或表头参数缺失 结果=失败，本次排序未执行");
+            UserActionLog.Failure("列表排序切换", "文件列表表头", "未知列", "视图模型或表头参数缺失，未执行排序");
             return;
         }
         viewModel.SetSortField(sortField);
@@ -2475,9 +2870,236 @@ public partial class FileListPanel : UserControl
         UiLogger.Log("程序行为", "列表排序切换：排序字段=" + sortField
             + " 排序方向=" + (viewModel.SortAscending ? "升序" : "降序")
             + " 结果=成功，已按该字段重排列表并刷新表头箭头");
+        UserActionLog.Success("列表排序切换", "文件列表表头", sortField,
+            "已重排列表并刷新表头箭头", "排序方向=" + (viewModel.SortAscending ? "升序" : "降序"));
     }
 
-    /// <summary>列设置菜单点击：按列标识切换显示状态并持久化。</summary>
+    /// <summary>列头右侧筛选箭头点击：展开/收起带复选框的临时筛选列表。</summary>
+    private void OnColumnFilterButtonClick(object? sender, RoutedEventArgs e)
+    {
+        FileTabViewModel? viewModel = this.ViewModel;
+        if (viewModel == null || sender is not Button button || button.Tag is not string field)
+        {
+            return;
+        }
+        this.EnsureColumnFilterControls();
+        if (!this.columnFilterPopups.TryGetValue(field, out Popup? popup))
+        {
+            return;
+        }
+        if (string.Equals(this.activeColumnFilterField, field, StringComparison.OrdinalIgnoreCase) && popup.IsOpen)
+        {
+            popup.Close();
+            return;
+        }
+        this.PopulateColumnFilterOptions(field, popup, viewModel);
+        popup.PlacementTarget = button;
+        popup.IsOpen = true;
+        this.activeColumnFilterField = field;
+        string label = DescribeColumnFilterField(field);
+        UiLogger.Log("程序行为", "展开列头筛选下拉：列=" + label
+            + " 当前筛选=" + viewModel.DescribeColumnFilters()
+            + " 结果=已显示带复选框的临时筛选列表");
+        UserActionLog.Record("展开列筛选下拉", "详细信息表头", label, "成功",
+            "已展开带复选框的筛选列表", "当前筛选=" + viewModel.DescribeColumnFilters());
+    }
+
+    /// <summary>首次使用时把五列的筛选按钮与浮层建立映射。</summary>
+    private void EnsureColumnFilterControls()
+    {
+        if (this.columnFilterButtons.Count > 0)
+        {
+            return;
+        }
+        foreach ((string field, string buttonName) in ColumnFilterFields)
+        {
+            Button? button = this.FindControl<Button>(buttonName);
+            if (button == null)
+            {
+                continue;
+            }
+            this.columnFilterButtons[field] = button;
+            Popup popup = new Popup
+            {
+                Placement = PlacementMode.BottomEdgeAlignedLeft,
+                IsLightDismissEnabled = true,
+                Width = 220
+            };
+            popup.VerticalOffset = 4;
+            popup.Closed += (_, _) =>
+            {
+                if (string.Equals(this.activeColumnFilterField, field, StringComparison.OrdinalIgnoreCase))
+                {
+                    this.activeColumnFilterField = null;
+                }
+            };
+            this.HeaderGrid.Children.Add(popup);
+            this.columnFilterPopups[field] = popup;
+        }
+    }
+
+    /// <summary>按当前目录条目重建某一列筛选浮层的复选框列表。</summary>
+    private void PopulateColumnFilterOptions(string field, Popup popup, FileTabViewModel viewModel)
+    {
+        List<ColumnFilterOption> options = ColumnFilterOptions.GetOptions(field, viewModel.AllRows);
+        HashSet<string> selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 类型列选项随目录变化，仅保留当前目录仍存在的勾选项
+        HashSet<string> available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (ColumnFilterOption option in options)
+        {
+            available.Add(option.Id);
+        }
+        string? saved = viewModel.GetColumnFilterSelection(field);
+        if (saved != null)
+        {
+            foreach (string id in saved.Split('\n'))
+            {
+                string key = id.Trim();
+                if (key.Length > 0 && available.Contains(key))
+                {
+                    selected.Add(key);
+                }
+            }
+        }
+
+        Border panelBorder = new Border
+        {
+            Background = ResolveFilterPopupBrush("SubtleBorderBrush", "#2B2B2B"),
+            BorderBrush = ResolveFilterPopupBrush("AccentGlyphBrush", "#505050"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(8)
+        };
+        StackPanel root = new StackPanel { Spacing = 4 };
+        StackPanel actions = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
+        Button selectAll = new Button { Content = "全选", FontSize = 11, Padding = new Thickness(8, 2) };
+        Button clearAll = new Button { Content = "清除筛选", FontSize = 11, Padding = new Thickness(8, 2) };
+        actions.Children.Add(selectAll);
+        actions.Children.Add(clearAll);
+        root.Children.Add(actions);
+
+        ScrollViewer scroll = new ScrollViewer
+        {
+            MaxHeight = 320,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        StackPanel optionsPanel = new StackPanel { Spacing = 2 };
+        foreach (ColumnFilterOption option in options)
+        {
+            CheckBox box = new CheckBox
+            {
+                Content = option.Label,
+                Tag = option.Id,
+                IsChecked = selected.Contains(option.Id),
+                FontSize = 12,
+                Padding = new Thickness(4, 2)
+            };
+            box.Click += (_, _) => this.ApplyColumnFilterChecks(field, popup, optionsPanel, viewModel);
+            optionsPanel.Children.Add(box);
+        }
+        scroll.Content = optionsPanel;
+        root.Children.Add(scroll);
+        panelBorder.Child = root;
+        popup.Child = panelBorder;
+
+        selectAll.Click += (_, _) =>
+        {
+            foreach (CheckBox box in optionsPanel.Children.OfType<CheckBox>())
+            {
+                box.IsChecked = true;
+            }
+            this.ApplyColumnFilterChecks(field, popup, optionsPanel, viewModel, "全选本列筛选项");
+        };
+        clearAll.Click += (_, _) =>
+        {
+            bool hadFilter = viewModel.HasColumnFilter;
+            viewModel.ClearColumnFilters();
+            foreach ((string otherField, _) in ColumnFilterFields)
+            {
+                this.RefreshColumnFilterIndicator(otherField, viewModel);
+            }
+            popup.Close();
+            UiLogger.Log("程序行为", "清除列头临时筛选：结果=已恢复全显示");
+            UserActionLog.Success("清除列筛选", "详细信息表头", "全部列",
+                hadFilter ? "已清除全部列筛选并恢复全显示" : "当前无筛选，列表保持全显示",
+                "总项目数=" + viewModel.AllRows.Count);
+        };
+    }
+
+    /// <summary>把浮层里的勾选状态应用到标签页的临时筛选。</summary>
+    private void ApplyColumnFilterChecks(string field, Popup popup, StackPanel optionsPanel,
+        FileTabViewModel viewModel, string? selectAllNote = null)
+    {
+        List<string> selected = new List<string>();
+        foreach (CheckBox box in optionsPanel.Children.OfType<CheckBox>())
+        {
+            if (box.IsChecked == true && box.Tag is string id)
+            {
+                selected.Add(id);
+            }
+        }
+        viewModel.SetColumnFilterOptions(field, selected);
+        this.RefreshColumnFilterIndicator(field, viewModel);
+        string label = DescribeColumnFilterField(field);
+        string chosen = selected.Count == 0 ? "无" : string.Join("/", selected);
+        string detail = "勾选=" + chosen + " 可见行数=" + viewModel.VisibleRows.Count
+            + " 总项目数=" + viewModel.AllRows.Count
+            + " 筛选状态=" + viewModel.DescribeColumnFilters();
+        if (selectAllNote != null)
+        {
+            UiLogger.Log("程序行为", "列头筛选全选：列=" + label + " " + detail);
+        }
+        else
+        {
+            UiLogger.Log("程序行为", "列头临时筛选变化：列=" + label + " " + detail);
+        }
+        UserActionLog.Success("列头筛选", "详细信息表头", label,
+            selected.Count == 0 ? "已清除该列筛选，恢复全显示" : "已按勾选条件过滤列表",
+            detail);
+    }
+
+    /// <summary>按是否存在生效筛选更新列头下拉箭头的高亮色。</summary>
+    private void RefreshColumnFilterIndicator(string field, FileTabViewModel viewModel)
+    {
+        if (!this.columnFilterButtons.TryGetValue(field, out Button? button))
+        {
+            return;
+        }
+        bool active = false;
+        string? selection = viewModel.GetColumnFilterSelection(field);
+        if (!string.IsNullOrEmpty(selection))
+        {
+            active = true;
+        }
+        IBrush? muted = this.TryFindResource("TextMutedBrush", out object? mutedValue) ? mutedValue as IBrush : null;
+        IBrush? accent = this.TryFindResource("AccentGlyphBrush", out object? accentValue) ? accentValue as IBrush : null;
+        button.Foreground = active ? (accent ?? Brushes.CornflowerBlue) : (muted ?? Brushes.Gray);
+        button.Content = active ? "▼" : "▾";
+    }
+
+    /// <summary>解析浮层背景/边框画刷：优先取主题资源，缺失时用相近的固定色。</summary>
+    private IBrush ResolveFilterPopupBrush(string resourceKey, string fallbackHex)
+    {
+        object? value;
+        if (this.TryFindResource(resourceKey, out value) && value is IBrush brush)
+        {
+            return brush;
+        }
+        return new SolidColorBrush(Color.Parse(fallbackHex));
+    }
+
+    /// <summary>按列标识给出中文列名，用于日志描述。</summary>
+    private static string DescribeColumnFilterField(string field)
+    {
+        if (field == "Name") { return "名称"; }
+        if (field == "Modified") { return "修改日期"; }
+        if (field == "Type") { return "类型"; }
+        if (field == "Size") { return "大小"; }
+        if (field == "Attributes") { return "属性"; }
+        return field;
+    }
+
+    /// <summary>列设置菜单点击：按列标识切换显示状态并持久化；名称列始终保留。</summary>
     private void OnToggleColumnClick(object? sender, RoutedEventArgs e)
     {
         FileTabViewModel? viewModel = this.ViewModel;
@@ -2511,9 +3133,19 @@ public partial class FileListPanel : UserControl
         {
             return;
         }
-        viewModel.SetColumnVisible(columnName, !current);
-        item.IsChecked = !current;
-        UiLogger.Log("程序行为", "列设置切换：列=" + columnName + " 目标状态=" + (current ? "隐藏" : "显示") + " 结果=已切换");
+        bool target = !current;
+        if (columnName == "Name" && !target)
+        {
+            item.IsChecked = true;
+            UserActionLog.Failure("切换列显示", "文件列表列头", "名称", "名称列必须保留，不能隐藏");
+            return;
+        }
+        viewModel.SetColumnVisible(columnName, target);
+        item.IsChecked = target;
+        this.RefreshColumnMenuChecks();
+        UserActionLog.Success("切换列显示", "文件列表列头", DescribeColumnFilterField(columnName),
+            "已" + (target ? "显示" : "隐藏") + "该列并即时生效",
+            "可见列=" + this.DescribeVisibleColumns(viewModel));
     }
 
     /// <summary>列设置按钮点击：在弹出菜单前按当前配置刷新勾选态（Flyout 不继承按钮的数据上下文）。</summary>
@@ -2522,13 +3154,32 @@ public partial class FileListPanel : UserControl
         this.RefreshColumnMenuChecks();
     }
 
+    /// <summary>表头右键菜单打开前刷新两处列清单的勾选状态，保证与当前可见列一致。</summary>
+    private void OnColumnMenuOpening(object? sender, EventArgs e)
+    {
+        this.RefreshColumnMenuChecks();
+    }
+
+    /// <summary>表头右键：确保弹出的只是「显示列」复选框菜单，不会落到列表空白处菜单。</summary>
+    private void OnHeaderContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        ContextMenuSingleton.CloseCurrent();
+        this.RefreshColumnMenuChecks();
+        if (this.HeaderGrid.ContextFlyout is MenuFlyout headerMenu)
+        {
+            headerMenu.ShowAt(this.HeaderGrid);
+        }
+        e.Handled = true;
+        UiLogger.Log("程序行为", "表头右键：弹出显示列复选框菜单 结果=已接管，不落到列表空白处菜单");
+    }
+
     /// <summary>摘要栏「重试失败项」：交给标签所属窗口重新提交失败任务。</summary>
     private void OnRetryFailedTaskClick(object? sender, RoutedEventArgs e)
     {
         this.ViewModel?.RetryFailedTask();
     }
 
-    /// <summary>把当前列的显示状态写入列设置菜单的勾选态。</summary>
+    /// <summary>把当前列的显示状态写入摘要栏和表头两处列设置菜单的勾选态。</summary>
     private void RefreshColumnMenuChecks()
     {
         FileTabViewModel? viewModel = this.ViewModel;
@@ -2541,6 +3192,23 @@ public partial class FileListPanel : UserControl
         this.ColumnTypeItem.IsChecked = viewModel.ShowTypeColumn;
         this.ColumnSizeItem.IsChecked = viewModel.ShowSizeColumn;
         this.ColumnAttributesItem.IsChecked = viewModel.ShowAttributesColumn;
+        this.HeaderColumnNameItem.IsChecked = viewModel.ShowNameColumn;
+        this.HeaderColumnModifiedItem.IsChecked = viewModel.ShowModifiedColumn;
+        this.HeaderColumnTypeItem.IsChecked = viewModel.ShowTypeColumn;
+        this.HeaderColumnSizeItem.IsChecked = viewModel.ShowSizeColumn;
+        this.HeaderColumnAttributesItem.IsChecked = viewModel.ShowAttributesColumn;
+    }
+
+    /// <summary>拼出当前可见列清单，供操作日志核对。</summary>
+    private string DescribeVisibleColumns(FileTabViewModel viewModel)
+    {
+        List<string> names = new List<string>();
+        if (viewModel.ShowNameColumn) { names.Add("名称"); }
+        if (viewModel.ShowModifiedColumn) { names.Add("修改日期"); }
+        if (viewModel.ShowTypeColumn) { names.Add("类型"); }
+        if (viewModel.ShowSizeColumn) { names.Add("大小"); }
+        if (viewModel.ShowAttributesColumn) { names.Add("属性"); }
+        return string.Join("、", names);
     }
 
     /// <summary>面板加载后按默认排序状态刷新表头箭头（默认按名称升序）。</summary>

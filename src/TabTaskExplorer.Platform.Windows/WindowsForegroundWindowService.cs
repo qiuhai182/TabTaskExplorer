@@ -16,9 +16,6 @@ public class WindowsForegroundWindowService : IForegroundWindowService
     [DllImport("user32.dll")]
     private static extern bool IsWindow(IntPtr windowHandle);
 
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(IntPtr windowHandle, out uint processId);
-
     /// <inheritdoc />
     public IntPtr CaptureForegroundWindow()
     {
@@ -32,9 +29,9 @@ public class WindowsForegroundWindowService : IForegroundWindowService
         {
             return false;
         }
-        uint processId = 0;
-        GetWindowThreadProcessId(windowHandle, out processId);
-        return processId == (uint)Environment.ProcessId;
+        // 本程序弹出的原生菜单（#32768）由 explorer.exe 等外壳进程承载、PID 不同，
+        // 但仍属于本程序界面：自截屏时不能把主窗口隐藏，也不能按“其他程序窗口”处理。
+        return WindowsScreenGeometry.IsOwnOrOwnedPopupWindow(windowHandle);
     }
 
     /// <inheritdoc />

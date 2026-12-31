@@ -18,6 +18,7 @@ public class HotkeySetting : INotifyPropertyChanged
     private bool shift;
     private bool win;
     private string scope = "Local";
+    private bool isEnabled = true;
     private bool capturing;
 
     /// <inheritdoc />
@@ -118,6 +119,21 @@ public class HotkeySetting : INotifyPropertyChanged
             this.win = value;
             this.RaisePropertyChanged(nameof(this.Win));
             this.RaisePropertyChanged(nameof(this.ShortcutText));
+        }
+    }
+
+    /// <summary>是否启用本条快捷键：批量启用/禁用只切换该标记，不删除配置本身；旧配置缺省为启用。</summary>
+    public bool IsEnabled
+    {
+        get { return this.isEnabled; }
+        set
+        {
+            if (this.isEnabled == value)
+            {
+                return;
+            }
+            this.isEnabled = value;
+            this.RaisePropertyChanged(nameof(this.IsEnabled));
         }
     }
 

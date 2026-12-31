@@ -9,6 +9,33 @@ using TabTaskExplorer.Kernel.Services;
 namespace TabTaskExplorer.App.Services;
 
 /// <summary>
+/// 按文件夹路径维度持久化的 IDE 模式状态：上次在该目录以 IDE 模式打开的文件、顺序及视图状态。
+/// </summary>
+public sealed class IdeFolderState
+{
+    /// <summary>目录路径（本机文件夹）。</summary>
+    public string FolderPath { get; set; } = string.Empty;
+
+    /// <summary>按打开顺序排列的文件完整路径。</summary>
+    public List<string> OpenFiles { get; set; } = new List<string>();
+
+    /// <summary>当前活动编辑器的文件完整路径。</summary>
+    public string ActiveFile { get; set; } = string.Empty;
+
+    /// <summary>查找面板是否展开。</summary>
+    public bool ShowFindPanel { get; set; } = false;
+
+    /// <summary>查找文本。</summary>
+    public string FindText { get; set; } = string.Empty;
+
+    /// <summary>目录树中已展开的文件夹路径。</summary>
+    public List<string> ExpandedTreePaths { get; set; } = new List<string>();
+
+    /// <summary>最近一次使用时间（用于限制持久化条目数量）。</summary>
+    public DateTime LastUsed { get; set; } = DateTime.MinValue;
+}
+
+/// <summary>
 /// 应用设置：与 TabX Explorer 一致的持久化配置项。
 /// </summary>
 public class AppSettings
@@ -27,6 +54,9 @@ public class AppSettings
 
     /// <summary>文件列表列宽（逗号分隔的像素值，含勾选框与图标列）；空值使用界面默认列宽。</summary>
     public string FileColumnWidths { get; set; } = string.Empty;
+
+    /// <summary>文件列表列宽是否按表头与可见行内容自适应；用户手动拖动列宽后关闭，双击列分隔线恢复。</summary>
+    public bool FileColumnAutoFit { get; set; } = true;
 
     /// <summary>文件列表紧凑模式：减小行高与内边距，同屏显示更多条目。</summary>
     public bool FileCompactMode { get; set; } = false;
@@ -373,8 +403,17 @@ public class AppSettings
     /// </summary>
     public int BrowserDefaultsVersion { get; set; } = 0;
 
-    /// <summary>结构化标签会话位置：目录与网页混合；为空时回退旧字段 <see cref="OpenTabPaths"/>。</summary>
+    /// <summary>结构化标签会话：按原顺序保存全部未关闭标签（路径、URL、其它类型及 IDE/folder 模式）。</summary>
     public List<BrowserSessionLocation> OpenTabLocations { get; set; } = new List<BrowserSessionLocation>();
+
+    /// <summary>上次关闭时活动标签在 <see cref="OpenTabLocations"/> 中的序号（用于重启后恢复选中项）。</summary>
+    public int ActiveTabIndex { get; set; } = -1;
+
+    /// <summary>固定标签页：地址/类型、显示标题与上次切换后的 IDE / 文件夹模式，重启后恢复。</summary>
+    public List<BrowserSessionLocation> PinnedTabs { get; set; } = new List<BrowserSessionLocation>();
+
+    /// <summary>按文件夹路径维度记录的 IDE 模式状态（打开的文件、顺序与视图状态）。</summary>
+    public List<IdeFolderState> IdeFolderStates { get; set; } = new List<IdeFolderState>();
 }
 
 /// <summary>
@@ -484,11 +523,28 @@ public class AppSettingsStore
             settings.OpenTabLocations = new List<BrowserSessionLocation>();
         }
         settings.OpenTabLocations.RemoveAll(item => item == null
-            || string.IsNullOrWhiteSpace(item.Value)
+            || (string.IsNullOrWhiteSpace(item.TabType) && string.IsNullOrWhiteSpace(item.Value))
             || (item.Kind != BrowserSessionKinds.Path && item.Kind != BrowserSessionKinds.Url));
         if (settings.OpenTabPaths == null)
         {
             settings.OpenTabPaths = new List<string>();
+        }
+        if (settings.PinnedTabs == null)
+        {
+            settings.PinnedTabs = new List<BrowserSessionLocation>();
+        }
+        settings.PinnedTabs.RemoveAll(item => item == null
+            || string.IsNullOrWhiteSpace(item.Value)
+            || (item.Kind != BrowserSessionKinds.Path && item.Kind != BrowserSessionKinds.Url));
+        if (settings.IdeFolderStates == null)
+        {
+            settings.IdeFolderStates = new List<IdeFolderState>();
+        }
+        settings.IdeFolderStates.RemoveAll(item => item == null || string.IsNullOrWhiteSpace(item.FolderPath));
+        foreach (IdeFolderState state in settings.IdeFolderStates)
+        {
+            if (state.OpenFiles == null) { state.OpenFiles = new List<string>(); }
+            if (state.ExpandedTreePaths == null) { state.ExpandedTreePaths = new List<string>(); }
         }
     }
 

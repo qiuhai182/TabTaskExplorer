@@ -100,6 +100,9 @@ public class WindowsSystemContextMenuService : ISystemContextMenuService
     /// </summary>
     public static Action<string>? TimeoutReporter { get; set; }
 
+    /// <summary>原生右键菜单分组排序等诊断日志回调：由宿主注入写入应用日志；未注入时仅写 Trace。</summary>
+    public static Action<string>? MenuDiagnosticsReporter { get; set; }
+
     public bool IsSupported
     {
         get { return true; }

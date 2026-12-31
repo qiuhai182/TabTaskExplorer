@@ -17,6 +17,9 @@ public enum CaptureTarget
 
     /// <summary>当前活动窗口。</summary>
     ActiveWindow,
+
+    /// <summary>本程序所有可见顶层窗口（含弹出菜单、下拉与对话框）的并集区域。</summary>
+    OwnWindows,
 }
 
 /// <summary>物理像素坐标系中的矩形区域（与界面缩放无关）。</summary>

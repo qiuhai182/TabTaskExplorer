@@ -261,6 +261,108 @@ public class IdeShellViewModel : INotifyPropertyChanged
         this.ReloadWorkspace();
     }
 
+    /// <summary>采集当前工作区的 IDE 状态，供按文件夹路径持久化恢复。</summary>
+    public IdeFolderState CaptureState()
+    {
+        IdeFolderState state = new IdeFolderState();
+        state.FolderPath = this.workspaceRoot;
+        foreach (IdeEditorTabViewModel editor in this.Editors)
+        {
+            state.OpenFiles.Add(editor.FilePath);
+        }
+        state.ActiveFile = this.SelectedEditor?.FilePath ?? string.Empty;
+        state.ShowFindPanel = this.ShowFindPanel;
+        state.FindText = this.FindText ?? string.Empty;
+        CollectExpandedPaths(this.RootItems, state.ExpandedTreePaths);
+        state.LastUsed = DateTime.UtcNow;
+        return state;
+    }
+
+    /// <summary>按持久化的文件夹状态恢复已打开文件、顺序、活动编辑器与视图状态。</summary>
+    public void RestoreState(IdeFolderState state)
+    {
+        if (state == null)
+        {
+            return;
+        }
+        this.ShowFindPanel = state.ShowFindPanel;
+        this.FindText = state.FindText ?? string.Empty;
+        foreach (string path in state.OpenFiles)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                continue;
+            }
+            this.OpenFile(path, null, string.Empty, false);
+        }
+        if (!string.IsNullOrEmpty(state.ActiveFile))
+        {
+            foreach (IdeEditorTabViewModel editor in this.Editors)
+            {
+                if (string.Equals(editor.FilePath, state.ActiveFile, StringComparison.OrdinalIgnoreCase))
+                {
+                    this.SelectedEditor = editor;
+                    break;
+                }
+            }
+        }
+        this.RestoreExpandedPaths(state.ExpandedTreePaths);
+        UiLogger.Log("IDE 编辑器", "按文件夹路径恢复 IDE 状态：目录=" + state.FolderPath
+            + " 打开数=" + state.OpenFiles.Count + " 活动文件=" + (string.IsNullOrEmpty(state.ActiveFile) ? "无" : state.ActiveFile));
+    }
+
+    /// <summary>递归采集资源树中已展开的目录路径。</summary>
+    private static void CollectExpandedPaths(IEnumerable<FileTreeItemViewModel> items, List<string> paths)
+    {
+        foreach (FileTreeItemViewModel item in items)
+        {
+            if (item.IsDirectory && item.IsExpanded)
+            {
+                paths.Add(item.FullPath);
+            }
+            if (item.Children.Count > 0)
+            {
+                CollectExpandedPaths(item.Children, paths);
+            }
+        }
+    }
+
+    /// <summary>资源树异步加载完成后逐步恢复展开状态（懒加载子节点会分批到达）。</summary>
+    private void RestoreExpandedPaths(List<string> paths)
+    {
+        if (paths == null || paths.Count == 0)
+        {
+            return;
+        }
+        HashSet<string> pending = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
+        Dispatcher.UIThread.Post(delegate () { this.ApplyExpandedPaths(this.RootItems, pending); }, DispatcherPriority.Background);
+    }
+
+    private void ApplyExpandedPaths(IEnumerable<FileTreeItemViewModel> items, HashSet<string> pending)
+    {
+        bool any = false;
+        foreach (FileTreeItemViewModel item in items)
+        {
+            if (pending.Count == 0)
+            {
+                break;
+            }
+            if (item.IsDirectory && pending.Remove(item.FullPath))
+            {
+                item.IsExpanded = true;
+                any = true;
+            }
+            if (item.Children.Count > 0)
+            {
+                this.ApplyExpandedPaths(item.Children, pending);
+            }
+        }
+        if (any && pending.Count > 0)
+        {
+            Dispatcher.UIThread.Post(delegate () { this.ApplyExpandedPaths(this.RootItems, pending); }, DispatcherPriority.Background);
+        }
+    }
+
     /// <summary>重建资源树根节点（后台枚举根目录）。</summary>
     public void ReloadWorkspace()
     {

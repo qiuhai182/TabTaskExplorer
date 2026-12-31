@@ -59,13 +59,16 @@
             <CheckBox Content="双击标签关闭当前标签" IsChecked="{Binding DoubleClickTabClose, Mode=TwoWay}" />
             <CheckBox Content="双击文件空白区域可返回上层目录（已默认启用）" IsEnabled="False" IsChecked="True" />
             <TextBlock Text="快捷键自定义" FontWeight="Medium" Margin="0,8,0,0" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Content="添加快捷键" Click="OnAddShortcutClick" />
+            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+              <Button Content="全部启用" Click="OnEnableAllShortcutsClick" />
+              <Button Content="全部禁用" Click="OnDisableAllShortcutsClick" />
+              <Button Content="一键添加" Click="OnQuickAddShortcutClick" />
               <Button Content="一键清空" Click="OnClearAllShortcutsClick" />
               <Button Content="恢复默认快捷键" Click="OnResetHotkeysClick" />
-            </StackPanel>
+              <Button Content="添加空白项" Click="OnAddShortcutClick" />
+            </WrapPanel>
             <TextBlock x:Name="ShortcutDisabledHint" IsVisible="False" TextWrapping="Wrap" Opacity="0.8"
-                       Text="当前已停用全部快捷键：应用内与系统全局快捷键均不响应，点击「恢复默认快捷键」可重新启用。" />
+                       Text="当前已停用全部快捷键：应用内与系统全局快捷键均不响应，点击「全部启用」「一键添加」或「恢复默认快捷键」可重新启用。" />
             <!-- 快捷键列表独立滚动并常显滚动条，避免列表底部被窗口裁掉；窄窗口自动换行 -->
             <ScrollViewer MaxHeight="380" VerticalScrollBarVisibility="Visible"
                           HorizontalScrollBarVisibility="Disabled" AllowAutoHide="False">
@@ -81,6 +84,7 @@
                           </DataTemplate>
                         </ComboBox.ItemTemplate>
                       </ComboBox>
+                      <CheckBox Content="启用" IsChecked="{Binding IsEnabled, Mode=TwoWay}" VerticalAlignment="Center" />
                       <CheckBox Content="全局" IsChecked="{Binding IsGlobal, Mode=TwoWay}" VerticalAlignment="Center" />
                       <Button MinWidth="150" MaxWidth="240" HorizontalAlignment="Left" VerticalAlignment="Center"
                               Content="{Binding ShortcutText}" Click="OnCaptureShortcutClick"
@@ -92,7 +96,7 @@
               </ItemsControl>
             </ScrollViewer>
             <TextBlock TextWrapping="Wrap" Opacity="0.7" Margin="0,8,0,0"
-                       Text="说明：点击按钮后直接按下想要的组合键即可设置，Esc 取消捕获；组合键统一按 Ctrl、Alt、Shift、Win 的顺序显示，同一个功能绑定的组合在同作用域内不能重复。同一个功能可以通过「添加快捷键」绑定任意多条组合；「全局」勾选后由系统级键盘拦截触发，可覆盖其他程序注册的快捷键。「Ctrl+Alt+Del」「Win+L」等系统保留组合无法覆盖；以管理员身份运行时可覆盖以管理员身份运行的程序。文件操作类快捷键在输入框内不会触发。Linux / macOS 目前仅支持应用内快捷键。" />
+                       Text="说明：「全部启用 / 全部禁用」批量切换每条快捷键的启用状态（保留配置，仅停用不删除）；「一键添加」自动新增一条可用的快捷键配置；「一键清空」会二次确认后删除全部配置并立即卸载全局键盘钩子，清空后可用「恢复默认快捷键」还原。点击组合键按钮后直接按下想要的组合键即可设置，Esc 取消捕获；组合键统一按 Ctrl、Alt、Shift、Win 的顺序显示，同一个功能绑定的组合在同作用域内不能重复。同一个功能可以绑定任意多条组合；「全局」勾选后由系统级键盘拦截触发，可覆盖其他程序注册的快捷键。「Ctrl+Alt+Del」「Win+L」等系统保留组合无法覆盖；以管理员身份运行时可覆盖以管理员身份运行的程序。文件操作类快捷键在输入框内不会触发。Linux / macOS 目前仅支持应用内快捷键。" />
           </StackPanel>
           <StackPanel x:Name="FilePage" Spacing="12" IsVisible="False">
             <CheckBox Content="显示隐藏的文件/文件夹" IsChecked="{Binding ShowHiddenFiles, Mode=TwoWay}" />
@@ -119,12 +123,12 @@
             <StackPanel Orientation="Horizontal" Spacing="8">
               <TextBlock Text="默认打开模式" VerticalAlignment="Center" />
               <ComboBox x:Name="DefaultOpenModeBox" Width="180" HorizontalAlignment="Left">
-                <ComboBoxItem Content="资源管理器模式" />
+                <ComboBoxItem Content="文件夹模式" />
                 <ComboBoxItem Content="IDE 模式" />
               </ComboBox>
             </StackPanel>
             <TextBlock TextWrapping="Wrap" Opacity="0.7"
-                       Text="说明：IDE 模式为 VSCode 风格轻量编辑器，可从工具栏按钮或标题栏图标一键切换；编码自动探测（BOM → UTF-8 → GBK），超过 5MB 或二进制文件不按文本打开。" />
+                       Text="说明：默认打开模式用于新标签页的初始模式；每个标签页可临时切换 IDE / 文件夹模式并独立记忆，不会修改此默认项。浏览器标签使用网页/阅读模式，不参与 IDE 切换。IDE 模式为 VSCode 风格轻量编辑器，可从工具栏按钮或标题栏图标一键切换；编码自动探测（BOM → UTF-8 → GBK），超过 5MB 或二进制文件不按文本打开。" />
           </StackPanel>
           <StackPanel x:Name="OpenWithPage" Spacing="12" IsVisible="False">
             <TextBlock Text="打开文件方式" FontWeight="Medium" />
